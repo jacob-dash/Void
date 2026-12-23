@@ -1,0 +1,207 @@
+// The galaxy map: territory, lanes, freight you can watch, and fleets.
+
+import { JUMP, enemiesOf, hostile, shipCount, supplyFrac, type Fleet, type Good, type State } from '../dynasty/core.ts';
+import { fleetPath } from '../dynasty/economy.ts';
+import { siegeDays } from '../dynasty/war.ts';
+
+export const GOOD_COLOR: Record<Good | 'supply', string> = { food: '#8fbf7a', ore: '#c98f5f', fuel: '#6fb3c7', trade: '#e0c060', supply: '#f0ece4' };
+
+export interface Pick { sys: number; fleet: number }
+
+export class GalaxyView {
+  x = 0; y = 0; zoom = 1;
+  hover: Pick = { sys: -1, fleet: 0 };
+  private stars: [number, number, number, number][] = [];
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  /** Territory is painted solid here, then laid down faintly, so overlaps do not show. */
+  private land = document.createElement('canvas');
+  private w = 1; private h = 1; private dpr = 1;
+  private spots: { id: number; x: number; y: number }[] = [];
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    let q = 7;
+    const r = () => { q = (q * 16807) % 2147483647; return q / 2147483647; };
+    for (let i = 0; i < 700; i++) this.stars.push([r(), r(), 0.3 + r() * r() * 1.5, 0.15 + r() * 0.5]);
+  }
+  resize(): void {
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.w = this.canvas.clientWidth; this.h = this.canvas.clientHeight;
+    this.canvas.width = Math.round(this.w * this.dpr);
+    this.canvas.height = Math.round(this.h * this.dpr);
+  }
+  fit(s: State, padL = 280, padR = 340): void {
+    const xs = s.systems.map(y => y.x), ys = s.systems.map(y => y.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    this.zoom = Math.min((this.w - padL - padR) / (x1 - x0 + 160), (this.h - 170) / (y1 - y0 + 110));
+    this.x = (x0 + x1) / 2 + (padR - padL) / 2 / this.zoom;
+    this.y = (y0 + y1) / 2;
+  }
+  center(s: State, sys: number): void { this.x = s.systems[sys].x; this.y = s.systems[sys].y; }
+  sx(x: number): number { return (x - this.x) * this.zoom + this.w / 2; }
+  sy(y: number): number { return (y - this.y) * this.zoom + this.h / 2 + 12; }
+  pan(dx: number, dy: number): void { this.x -= dx / this.zoom; this.y -= dy / this.zoom; }
+  zoomAt(px: number, py: number, k: number): void {
+    const wx = (px - this.w / 2) / this.zoom + this.x, wy = (py - 12 - this.h / 2) / this.zoom + this.y;
+    this.zoom = Math.max(0.25, Math.min(3, this.zoom * k));
+    this.x = wx - (px - this.w / 2) / this.zoom;
+    this.y = wy - (py - 12 - this.h / 2) / this.zoom;
+  }
+  pick(s: State, px: number, py: number): Pick {
+    for (let i = this.spots.length - 1; i >= 0; i--) {
+      const f = this.spots[i];
+      if (Math.abs(px - f.x) < 21 && Math.abs(py - f.y) < 11) return { sys: -1, fleet: f.id };
+    }
+    let best = -1, bd = 26;
+    for (const y of s.systems) { const d = Math.hypot(this.sx(y.x) - px, this.sy(y.y) - py); if (d < bd) { bd = d; best = y.id; } }
+    return { sys: best, fleet: 0 };
+  }
+
+  draw(s: State, sel: Pick, frac: number, now: number): void {
+    if (!this.canvas.width) return;
+    const c = this.ctx, z = this.zoom;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.fillStyle = '#12110f';
+    c.fillRect(0, 0, this.w, this.h);
+    for (const [a, b, r, o] of this.stars) {
+      const px = ((a * 1.4 * this.w - this.x * z * 0.12) % (this.w * 1.02) + this.w * 1.02) % (this.w * 1.02);
+      const py = ((b * 1.4 * this.h - this.y * z * 0.12) % (this.h * 1.02) + this.h * 1.02) % (this.h * 1.02);
+      c.fillStyle = `rgba(236,226,210,${o})`;
+      c.fillRect(px, py, r, r);
+    }
+
+    // Territory: soft discs per system, merged by colour, then lanes over them.
+    const reach = 74 * z, land = this.land, L = land.getContext('2d')!;
+    if (land.width !== this.canvas.width || land.height !== this.canvas.height) { land.width = this.canvas.width; land.height = this.canvas.height; }
+    L.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    L.clearRect(0, 0, this.w, this.h);
+    for (const r of Object.values(s.realms)) {
+      if (!r.alive || r.reaver) continue;
+      const mine = s.systems.filter(y => y.owner === r.id);
+      L.fillStyle = r.color;
+      for (const y of mine) { L.beginPath(); L.arc(this.sx(y.x), this.sy(y.y), reach, 0, Math.PI * 2); L.fill(); }
+      for (const [a, b] of s.lanes) {
+        const A = s.systems[a], B = s.systems[b];
+        if (A.owner !== r.id || B.owner !== r.id) continue;
+        const ax = this.sx(A.x), ay = this.sy(A.y), bx = this.sx(B.x), by = this.sy(B.y), d = Math.hypot(bx - ax, by - ay) || 1;
+        const nx = (-(by - ay) / d) * reach * 0.55, ny = ((bx - ax) / d) * reach * 0.55;
+        L.beginPath(); L.moveTo(ax + nx, ay + ny); L.lineTo(bx + nx, by + ny); L.lineTo(bx - nx, by - ny); L.lineTo(ax - nx, ay - ny); L.fill();
+      }
+    }
+    c.globalAlpha = 0.19;
+    c.drawImage(land, 0, 0, this.w, this.h);
+    c.globalAlpha = 1;
+
+    // Lanes.
+    const foes = new Set(enemiesOf(s, s.player));
+    c.lineWidth = 1.2;
+    for (const [a, b] of s.lanes) {
+      const A = s.systems[a], B = s.systems[b];
+      const own = A.owner === B.owner && A.owner > 0 ? s.realms[A.owner].color : '';
+      c.strokeStyle = own ? own + '88' : 'rgba(184,178,168,.2)';
+      c.beginPath(); c.moveTo(this.sx(A.x), this.sy(A.y)); c.lineTo(this.sx(B.x), this.sy(B.y)); c.stroke();
+    }
+
+    // Planned route of the selected fleet, and to the system under the mouse.
+    const f = s.fleets.find(x => x.id === sel.fleet);
+    if (f && f.realm === s.player) {
+      this.route(s, f, f.path, 'rgba(236,232,225,.75)', now);
+      if (this.hover.sys >= 0 && !f.rout) { const p = fleetPath(s, f, this.hover.sys); if (p?.length) this.route(s, f, p, 'rgba(217,119,87,.9)', now); }
+    }
+
+    // Freight: loaded haulers are bright, empty ones dim.
+    for (const v of s.convoys) {
+      const mine = v.realm === s.player;
+      const A = s.systems[v.sys], B = v.path.length ? s.systems[v.path[0]] : A;
+      const t = Math.min(1, (v.t + (v.path.length ? frac : 0)) / JUMP);
+      const px = this.sx(A.x + (B.x - A.x) * t), py = this.sy(A.y + (B.y - A.y) * t);
+      const full = v.amount > 0;
+      const dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy) || 1;
+      const ox = (-dy / d) * 3.5 * (v.phase === 'out' ? 1 : -1), oy = (dx / d) * 3.5 * (v.phase === 'out' ? 1 : -1);
+      c.globalAlpha = (mine ? 1 : 0.35) * (full ? 1 : 0.45);
+      c.fillStyle = full ? GOOD_COLOR[v.good] : '#8a847a';
+      const q = (mine ? 2.6 : 1.8) * Math.max(0.8, Math.min(1.4, z));
+      c.beginPath(); c.arc(px + ox, py + oy, q, 0, 7); c.fill();
+    }
+    c.globalAlpha = 1;
+
+    // Systems.
+    c.textAlign = 'center';
+    for (const y of s.systems) {
+      const px = this.sx(y.x), py = this.sy(y.y);
+      if (px < -80 || px > this.w + 80 || py < -60 || py > this.h + 60) continue;
+      const r = s.realms[y.owner], seat = r && !r.reaver && r.seat === y.id;
+      const size = (seat ? 11 : 6 + y.rich * 1.1) * Math.max(0.8, Math.min(1.5, z));
+      if (y.id === sel.sys || y.id === this.hover.sys) {
+        c.strokeStyle = y.id === sel.sys ? '#ece8e1' : 'rgba(236,232,225,.4)'; c.lineWidth = 1.5;
+        c.beginPath(); c.arc(px, py, size + 7, 0, 7); c.stroke();
+      }
+      const glow = c.createRadialGradient(px, py, 0, px, py, size * 2.4);
+      glow.addColorStop(0, GOOD_COLOR[y.kind] + '66'); glow.addColorStop(1, GOOD_COLOR[y.kind] + '00');
+      c.fillStyle = glow; c.beginPath(); c.arc(px, py, size * 2.4, 0, 7); c.fill();
+      c.fillStyle = '#1b1a18'; c.beginPath(); c.arc(px, py, size, 0, 7); c.fill();
+      c.lineWidth = seat ? 3 : 2; c.strokeStyle = r ? r.color : '#6d685f'; c.stroke();
+      c.fillStyle = GOOD_COLOR[y.kind];
+      c.beginPath(); c.arc(px, py, size * 0.45, 0, 7); c.fill();
+      if (seat) { c.strokeStyle = r.color; c.lineWidth = 1; c.beginPath(); c.arc(px, py, size + 4, 0, 7); c.stroke(); }
+      if (y.lord) { c.fillStyle = r?.color ?? '#888'; c.beginPath(); c.moveTo(px - 4, py - size - 3); c.lineTo(px, py - size - 9); c.lineTo(px + 4, py - size - 3); c.fill(); }
+      if (y.depot >= 0) { c.fillStyle = '#ece8e1'; c.fillRect(px + size + 1, py + 2, 5, 5); }
+      if (y.occ) {
+        // Occupied: ring in the enemy's colour.
+        c.strokeStyle = s.realms[y.occ].color; c.lineWidth = 3; c.setLineDash([5, 4]); c.beginPath(); c.arc(px, py, size + 4, 0, 7); c.stroke(); c.setLineDash([]);
+      }
+      if (y.siege > 0) {
+        c.strokeStyle = '#e06c6c'; c.lineWidth = 3;
+        c.beginPath(); c.arc(px, py, size + 9, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * y.siege) / siegeDays(s, y.id)); c.stroke();
+      }
+      if (z > 0.45 || seat) {
+        c.font = `${seat ? '600 ' : ''}${Math.round(11.5 * Math.max(0.9, Math.min(1.25, z)))}px "Segoe UI", sans-serif`;
+        c.fillStyle = '#12110f'; c.lineWidth = 3; c.strokeStyle = 'rgba(18,17,15,.8)';
+        c.strokeText(y.name, px, py + size + 15);
+        c.fillStyle = seat ? '#ece8e1' : '#b8b2a8';
+        c.fillText(y.name, px, py + size + 15);
+      }
+    }
+
+    // Fleets.
+    this.spots = [];
+    const stack = new Map<string, number>();
+    for (const x of s.fleets) {
+      if (shipCount(x) < 1) continue;
+      const A = s.systems[x.sys], B = x.path.length ? s.systems[x.path[0]] : null;
+      let px: number, py: number;
+      if (B && x.t + frac > 0.01) {
+        const t = Math.min(1, (x.t + frac) / JUMP);
+        px = this.sx(A.x + (B.x - A.x) * t); py = this.sy(A.y + (B.y - A.y) * t);
+      } else {
+        const k = `${x.sys}`, n = stack.get(k) ?? 0;
+        stack.set(k, n + 1);
+        px = this.sx(A.x) + 25 * Math.max(0.9, Math.min(1.3, z)); py = this.sy(A.y) - 15 + n * 19;
+      }
+      this.spots.push({ id: x.id, x: px, y: py });
+      const r = s.realms[x.realm], on = x.id === sel.fleet, foe = x.realm !== s.player && (foes.has(x.realm) || hostile(s, x.realm, s.player));
+      c.globalAlpha = x.rout ? 0.5 : 1;
+      c.fillStyle = r.color;
+      c.beginPath(); c.moveTo(px - 19, py - 8); c.lineTo(px + 14, py - 8); c.lineTo(px + 20, py); c.lineTo(px + 14, py + 8); c.lineTo(px - 19, py + 8); c.closePath(); c.fill();
+      if (on || foe) { c.strokeStyle = on ? '#fff' : '#e06c6c'; c.lineWidth = on ? 2 : 1.4; c.stroke(); }
+      c.fillStyle = '#1b1a18'; c.font = '700 11px "Segoe UI", sans-serif';
+      c.fillText(String(Math.round(shipCount(x))), px - 2, py + 4);
+      if (x.realm === s.player) {
+        const q = supplyFrac(x);
+        c.fillStyle = 'rgba(18,17,15,.8)'; c.fillRect(px - 19, py + 9, 34, 3);
+        c.fillStyle = q > 0.5 ? '#7fbf8f' : q > 0.2 ? '#d9a657' : '#e06c6c'; c.fillRect(px - 19, py + 9, 34 * q, 3);
+      }
+      c.globalAlpha = 1;
+    }
+  }
+  private route(s: State, f: Fleet, path: number[], color: string, now: number): void {
+    if (!path.length) return;
+    const c = this.ctx;
+    c.strokeStyle = color; c.lineWidth = 2; c.setLineDash([7, 6]); c.lineDashOffset = -now / 40;
+    c.beginPath(); c.moveTo(this.sx(s.systems[f.sys].x), this.sy(s.systems[f.sys].y));
+    for (const id of path) c.lineTo(this.sx(s.systems[id].x), this.sy(s.systems[id].y));
+    c.stroke(); c.setLineDash([]);
+  }
+}

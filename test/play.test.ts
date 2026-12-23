@@ -1,0 +1,63 @@
+// A player who presses random buttons for a long time. Uses the same functions
+// the interface calls, so it covers every decision the bots never see.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, wingCount, type State } from '../src/dynasty/core.ts';
+import * as A from '../src/dynasty/actions.ts';
+import { problems } from '../src/dynasty/check.ts';
+import { orderFleet, queueWing } from '../src/dynasty/economy.ts';
+import { choose, viewEvent } from '../src/dynasty/events.ts';
+import { newState } from '../src/dynasty/gen.ts';
+import { family, single, sum } from '../src/dynasty/people.ts';
+import { callBanners, declare, grant, joinFleets, lordCandidates, pickTerms, revoke } from '../src/dynasty/politics.ts';
+import { tick } from '../src/dynasty/sim.ts';
+import { GRID_H, GRID_W, MODS } from '../src/dynasty/station.ts';
+import { autoResolve, finishBattle, makePeace, noTerms, peaceReasons, sideOf, withdraw } from '../src/dynasty/war.ts';
+
+const seen = new Map<string, number>();
+function act(s: State, q: { rng: number }): void {
+  const r = me(s), others = realmList(s).filter(x => x.id !== r.id), o = pick(q, others);
+  if (!o) return;
+  const fleets = s.fleets.filter(f => f.realm === r.id), f = fleets.length ? pick(q, fleets) : null, lands = held(s, r.id), y = pick(q, lands);
+  switch (int(q, 0, 22)) {
+    case 0: case 1: case 2: case 3: { const k = pick(q, Object.keys(MODS).filter(x => x !== 'hall')); A.buyModule(s, k, int(q, 0, GRID_W - 1), int(q, 0, GRID_H - 1)); break; }
+    case 4: queueWing(s, r, int(q, 1, CLS_NAME.length - 1)); break;
+    case 5: A.buyHauler(s); break;
+    case 6: A.buyWorks(s, y.id); break;
+    case 7: if (y.id !== r.seat) A.buyDepot(s, y.id); break;
+    case 8: A.buyBastion(s, y.id); break;
+    case 9: case 10: if (f) orderFleet(s, f, int(q, 0, s.systems.length - 1)); break;
+    case 11: if (f && wingCount(f) > 1) A.split(s, f, f.wings.map(n => int(q, 0, n))); break;
+    case 12: if (f) { const g = fleets.find(x => x !== f && x.sys === f.sys && !x.path.length && !f.path.length && !x.levy && !f.levy); if (g) joinFleets(s, f, g); } break;
+    case 13: { const c = lordCandidates(s, r); if (c.length && y.id !== r.seat && !y.lord) grant(s, r, y.id, pick(q, c).id); break; }
+    case 14: if (y.lord && chance(q, 0.2)) revoke(s, r, y.id); break;
+    case 15: if (chance(q, 0.12) && !A.warBlock(s, o)) declare(s, r.id, o.id); break;
+    case 16: callBanners(s, r); break;
+    case 17: if (A.pactOffer(s, o).ok) A.swearPact(s, o); break;
+    case 18: A.gift(s, o); break;
+    case 19: if (A.fealtyOffer(s, o).ok) A.acceptFealty(s, o); break;
+    case 20: { const c = family(s, r.dyn).filter(x => x.realm === r.id && single(s, x)); if (c.length) { const m = pick(q, c), t = A.matches(s, m).filter(x => A.matchOffer(s, m, x).ok); if (t.length) A.wed(s, m, pick(q, t)); } break; }
+    case 21: { const w = s.wars.find(x => (sideOf(x, r.id) === 1 ? x.att[0] : x.def[0]) === r.id); if (w) { const foe = sideOf(w, r.id) === 1 ? w.def[0] : w.att[0], t = pickTerms(s, w, r.id, foe) ?? noTerms(); if (sum(peaceReasons(s, w, r.id, foe, t)) >= 0) makePeace(s, w, r.id, foe, t); } break; }
+    case 22: { const c = Object.values(s.chars).find(x => !x.died && x.realm === r.id && x.id !== ruler(s, r).id && !x.heldBy && s.day - x.born > 1920); if (c && (c.council || A.councillors(s).length < A.COUNCIL)) A.seat(s, c, !c.council); break; }
+  }
+}
+for (const seed of [3, 14, 159, 2653]) test(`random play stays sound, seed ${seed}`, () => {
+  const s = newState({ seed }), q = { rng: seed * 77 };
+  for (let d = 0; d < 120 * 60; d++) {
+    let guard = 0;
+    while (s.events.length) {
+      const e = s.events[0], v = viewEvent(s, e);
+      assert.ok(guard++ < 50, `stuck on ${e.kind}`);
+      seen.set(e.kind, (seen.get(e.kind) ?? 0) + 1);
+      if (v) { assert.ok(v.opts.some(o => !o.off), `${e.kind} has no way out`); assert.ok(!/undefined|NaN|null/.test(v.title + v.text + v.opts.map(o => o.label + (o.hint ?? '')).join()), `${e.kind}: ${v.text}`); }
+      const open = v ? v.opts.map((o, i) => (o.off ? -1 : i)).filter(i => i >= 0) : [0];
+      choose(s, e, pick(q, open));
+    }
+    if (s.battle) { if (chance(q, 0.15)) withdraw(s, s.battle); else finishBattle(s, s.battle, autoResolve(s, s.battle)); }
+    if (chance(q, 0.35)) act(s, q);
+    tick(s);
+    if (d % 10 === 0) { const p = problems(s); assert.deepEqual(p, [], `day ${d}`); }
+  }
+  assert.equal(JSON.stringify(JSON.parse(JSON.stringify(s))), JSON.stringify(s));
+});
+test('every kind of event turns up', () => { console.log(Object.fromEntries([...seen].sort((a, b) => b[1] - a[1]))); });

@@ -1,0 +1,49 @@
+// Things that must always be true of a state. Used by the tests and long runs.
+import { adult, shipCount, type State } from './core.ts';
+
+export function problems(s: State): string[] {
+  const out: string[] = [];
+  const bad = (t: string) => { if (out.length < 12) out.push(t); };
+  const num = (v: number, t: string) => { if (!Number.isFinite(v)) bad(`${t} is ${v}`); };
+  for (const y of s.systems) {
+    const r = s.realms[y.owner];
+    if (y.owner && !r?.alive) bad(`${y.name} owned by a dead realm`);
+    if (y.lord && !r?.lords[y.lord]) bad(`${y.name} has a lord the realm does not know`);
+    if (y.occ && (!s.realms[y.occ]?.alive || y.occ === y.owner)) bad(`${y.name} has a bad occupier`);
+    num(y.pile, `${y.name} pile`);
+  }
+  for (const r of Object.values(s.realms)) {
+    if (!r.alive || r.reaver) continue;
+    const c = s.chars[r.ruler];
+    if (!c || c.died) bad(`${r.name} has no living ruler`);
+    else if (c.realm !== r.id) bad(`${r.name}'s ruler lives in another realm`);
+    if (s.systems[r.seat]?.owner !== r.id) bad(`${r.name} does not own its seat`);
+    if (s.systems[r.seat]?.lord) bad(`${r.name}'s seat is held by a lord`);
+    for (const id in r.lords) {
+      const l = s.chars[id];
+      if (!l || l.died) bad(`${r.name} has a dead lord ${id}`);
+      else if (l.realm !== r.id) bad(`${r.name} has a lord from elsewhere (${l.name})`);
+      if (!s.systems.some(y => y.lord === Number(id))) bad(`${r.name} has a landless lord ${l?.name}`);
+      num(r.lords[id].guard, 'guard'); num(r.lords[id].plot, 'plot');
+    }
+    for (const k of ['food', 'ore', 'fuel', 'alloy', 'credits', 'weary', 'haulers'] as const) num(r[k], `${r.name} ${k}`);
+  }
+  for (const c of Object.values(s.chars)) {
+    if (c.died) continue;
+    if (!s.realms[c.realm]?.alive) bad(`${c.name} lives in a dead realm`);
+    const p = s.chars[c.spouse];
+    if (c.spouse && (!p || p.died || p.spouse !== c.id)) bad(`${c.name} has a one-sided marriage`);
+    if (c.heldBy && !s.realms[c.heldBy]?.alive) bad(`${c.name} is held by a dead realm`);
+  }
+  const ids = new Set<number>();
+  for (const f of s.fleets) {
+    if (ids.has(f.id)) bad('duplicate fleet'); ids.add(f.id);
+    if (!s.realms[f.realm]?.alive) bad(`${f.name} serves a dead realm`);
+    num(shipCount(f), f.name); num(f.supply, `${f.name} supply`);
+    const c = s.chars[f.cmd];
+    if (f.cmd && (!c || c.died || c.realm !== f.realm || c.heldBy || !adult(s, c))) bad(`${f.name} of ${s.realms[f.realm]?.name} has a bad commander ${c?.name}`);
+  }
+  for (const p of s.station.people) if (p.fleet && !ids.has(p.fleet)) bad(`${p.name} crews a missing fleet`);
+  for (const w of s.wars) for (const r of w.att.concat(w.def)) if (!s.realms[r]?.alive) bad('dead realm at war');
+  return out;
+}
