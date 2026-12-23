@@ -1,0 +1,60 @@
+# Voidline Dynasties (working title)
+
+A small space strategy game about a family, a station and supply lines. No tech tree. Single player, runs in a
+browser on this PC, no network and no AI calls. The design and the reasons behind it: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Start
+
+Double click `Start Voidline Dynasties.cmd`, or:
+
+```
+npm install
+npm start
+```
+
+It opens on `http://127.0.0.1:5188` (the next free port if that one is taken). Needs Node 22 or newer. Battles need WebGL2; without
+it you can still leave battles to your commander. The game saves itself in the browser; Menu, Export save makes a file.
+
+## Controls
+
+| | |
+|---|---|
+| Space, + and - | Pause, speed |
+| 1 2 3 4 | Galaxy, Station, Court, Chronicle |
+| Left click | Select. Drag pans, the wheel zooms |
+| Right click | Send the selected fleet there |
+| Escape | Close, or drop what you are placing |
+
+In battle: drag to select, right click to move or attack, right drag to draw a line, J jump, H hold, Q halt, Ctrl+1-9 groups,
+F1 for the list.
+
+## How the code is laid out
+
+- `src/dynasty/` the strategy game. The state is one plain JSON object, there is no DOM, and it runs headless in Node.
+  `sim.ts` is one day; `politics.ts` is what the other houses want; `events.ts` is every decision put to the player.
+- `src/battle/` the battle: `sim/` (fixed step, headless), `render/` (WebGL2), `ui/`. Adapted from Voidline Armada.
+  `setup.ts` turns a clash on the map into a battle; `finishBattle` in `dynasty/war.ts` takes the survivors back.
+- `src/ui/` the screens. Panels are HTML strings with `data-act` buttons; the maps are canvases.
+
+Ship sizes and prices exist in both layers (`dynasty/core.ts` and `battle/sim/defs.ts`). A test fails if they differ.
+
+## Checks
+
+```
+npm test                              rules, plus a random player pressing buttons for 60 years on four seeds
+npm run longrun -- 20 150 conqueror   does it snowball or stall? (bots: ai, conqueror, turtle)
+node --experimental-strip-types scripts/calibrate.ts   does the quick battle result match real battles?
+npm run build                         typecheck and bundle
+```
+
+## Swapping the ships
+
+Ships are simple shapes generated in code (`src/battle/render/`). Models that are not ours to share go in `local-models/`,
+which git ignores. Nothing loads from there yet: the place to hook in is the per-class shape in `render/shaders.ts` and
+`render/renderer.ts`.
+
+## AI-written text
+
+Not included, and nothing in the game calls a model. Every event is built from facts in the state (who, which system, which
+memory), so a later option could hand those same facts to a model for wording only, with the written text as the fallback and
+the choices and effects untouched. It would be off by default, and the cost per game hour measured before it is offered.

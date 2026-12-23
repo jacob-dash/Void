@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voidline Dynasties</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231b1a18'/%3E%3Cpath d='M7 9h18l-9 16z' fill='%23d97757'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <div id="game" class="hidden">
+    <canvas id="map"></canvas>
+    <canvas id="deck" class="hidden"></canvas>
+    <header id="top"></header>
+    <aside id="left"></aside>
+    <aside id="right"></aside>
+    <main id="page" class="hidden"></main>
+    <div id="toasts"></div>
+  </div>
+
+  <div id="battle" class="hidden">
+    <canvas id="b-gl"></canvas>
+    <canvas id="b-overlay"></canvas>
+    <div id="b-top">
+      <div id="b-side0" class="b-side"></div>
+      <div class="b-mid">
+        <b id="b-clock">0:00</b>
+        <div id="b-speed" class="seg">
+          <button data-speed="0" title="Pause (Space)">❚❚</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button>
+          <button id="b-retreat" title="Break off. More ships get home than in a rout.">Retreat</button><button id="b-help-btn" title="Controls (F1)">?</button>
+        </div>
+      </div>
+      <div id="b-side1" class="b-side foe"></div>
+    </div>
+    <div id="b-deploy" class="panel hidden">
+      <span>Drag fleets with right click, or pick a layout</span>
+      <span id="b-layouts" class="seg"></span>
+      <button id="b-begin" class="primary">Begin (Space)</button>
+    </div>
+    <div id="b-fleets"></div>
+    <div id="b-bottom">
+      <div id="b-groups"></div>
+      <div id="b-sel" class="panel hidden">
+        <div id="b-cards"></div>
+        <div id="b-info"></div>
+        <div id="b-actions">
+          <span class="seg"><button data-formation="0"></button><button data-formation="1"></button><button data-formation="2"></button><button data-formation="3"></button></span>
+          <button id="b-stance" title="Engage at will or hold position (H)"></button>
+          <button id="b-jump" title="Tactical jump (J), then click a destination">Jump</button>
+          <button id="b-halt" title="Halt (Q)">Halt</button>
+        </div>
+      </div>
+    </div>
+    <canvas id="b-minimap" class="panel"></canvas>
+    <div id="b-message"></div>
+    <div id="b-help" class="panel hidden">
+      <h3>Orders</h3>
+      <dl>
+        <dt>Left click, drag</dt><dd>Select squadrons. Shift adds. Double click takes the class.</dd>
+        <dt>Right click</dt><dd>Move, or attack an enemy squadron.</dd>
+        <dt>Right drag</dt><dd>Draw the line your squadrons should form.</dd>
+        <dt>J</dt><dd>Jump. Interdictors stop it.</dd>
+        <dt>H, Q</dt><dd>Hold position, halt.</dd>
+        <dt>Ctrl + 1-9</dt><dd>Make a group. The number selects it.</dd>
+        <dt>Wheel, WASD</dt><dd>Zoom and pan. Zoomed out you select whole fleets.</dd>
+      </dl>
+      <p>You win by breaking their nerve, not by killing everyone. Losses, a hit from behind and a dead flagship all shake a side. The flagship carries the pennant.</p>
+    </div>
+    <div id="b-result" class="veil hidden">
+      <div class="modal small">
+        <h2 id="b-result-title"></h2>
+        <p id="b-result-text"></p>
+        <div class="row end"><button id="b-done" class="primary">Continue</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal" class="veil hidden"></div>
+  <div id="tip" class="hidden"></div>
+  <input id="file" type="file" accept=".json" hidden>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

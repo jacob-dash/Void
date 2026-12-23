@@ -1,0 +1,545 @@
+// Wars, sieges, battles and their consequences, peace terms, and realms
+// splitting or joining. Nothing here has a cooldown on conquest: what limits a
+// winner is supply, lords, and the League (see politics.ts).
+
+import {
+  YEAR, adult, alive, allied, chance, clamp, enemiesOf, fleetPower, fullName, has, held, hostile, isLord, isRuler, log,
+  near, points, queueEvent, realmPower, rnd, route, ruler, shipCount, warBetween,
+  type Char, type Fleet, type Goal, type Pending, type Realm, type Side, type State, type War,
+} from './core.ts';
+import { tidy } from './economy.ts';
+import { bestCommander, buildWings, makeFleet, makeRealm } from './gen.ts';
+import { COLORS, children, court, kill, remember, type Reason } from './people.ts';
+import { stationThought } from './station.ts';
+
+export const sideOf = (w: War, r: number): 1 | -1 | 0 => (w.att.includes(r) ? 1 : w.def.includes(r) ? -1 : 0);
+/** War score from realm r's point of view. */
+export const favour = (w: War, r: number) => w.score * sideOf(w, r);
+
+export function goalText(s: State, w: War): string {
+  const g = w.goal;
+  if (g.kind === 'claim') return `for ${s.systems[g.sys].name}`;
+  if (g.kind === 'avenge') return `to avenge ${s.chars[g.who]?.name ?? 'the dead'}`;
+  if (g.kind === 'fealty') return 'to make them kneel';
+  if (g.kind === 'freedom') return 'for independence';
+  return 'of the League';
+}
+export const warName = (s: State, w: War) => `${s.realms[w.att[0]].name} against ${s.realms[w.def[0]].name}, ${goalText(s, w)}`;
+
+export function startWar(s: State, att: number, def: number, goal: Goal): War | null {
+  if (att === def || warBetween(s, att, def)) return null;
+  const a = s.realms[att], d = s.realms[def];
+  if (!a.alive || !d.alive) return null;
+  const w: War = { id: s.next++, att: [att], def: [def], goal, score: 0, start: s.day, battles: [] };
+  if (allied(s, att, def)) {
+    s.pacts = s.pacts.filter(p => !(p.includes(att) && p.includes(def)));
+    for (const r of Object.values(s.realms)) if (r.alive && !r.reaver && r.id !== att) remember(s, ruler(s, r), ruler(s, a), -25, `Broke a sworn pact with ${d.name}`, 15);
+  }
+  s.wars.push(w);
+  a.lastWar = d.lastWar = s.day;
+  if (goal.kind !== 'freedom') remember(s, ruler(s, d), ruler(s, a), -15, 'Declared war on us', 8);
+  log(s, 'war', `War: ${warName(s, w)}.`, att === s.player || def === s.player);
+  // Friends of the defender come first; the attacker's only if they truly like them.
+  for (const r of Object.values(s.realms)) {
+    if (!r.alive || r.reaver || w.att.includes(r.id) || w.def.includes(r.id)) continue;
+    if (s.league && s.league.target === def && s.league.members.includes(att) && s.league.members.includes(r.id)) { joinWar(s, w, r.id, 1); continue; }
+    if (allied(s, r.id, def) && !allied(s, r.id, att) && !hostage(s, r.id, att)) {
+      if (r.id === s.player && !s.autopilot) queueEvent(s, 'callToArms', { war: w.id, ally: def, foe: att });
+      else if (r.weary < 60) joinWar(s, w, r.id, -1);
+    } else if (allied(s, r.id, att) && !allied(s, r.id, def) && goal.kind !== 'freedom' && !hostage(s, r.id, def)) {
+      if (r.id === s.player && !s.autopilot) queueEvent(s, 'callToArms', { war: w.id, ally: att, foe: def });
+      else if (r.weary < 30 && chance(s, 0.4)) joinWar(s, w, r.id, 1);
+    }
+  }
+  return w;
+}
+export function joinWar(s: State, w: War, r: number, side: 1 | -1): void {
+  if (sideOf(w, r)) return;
+  const foes = side === 1 ? w.def : w.att, mates = side === 1 ? w.att : w.def;
+  if (mates.some(m => warBetween(s, m, r))) return;
+  s.pacts = s.pacts.filter(p => !(p.includes(r) && foes.some(f => p.includes(f))));
+  mates.push(r);
+  s.realms[r].lastWar = s.day;
+  log(s, 'war', `${s.realms[r].name} joins on the side of ${s.realms[mates[0]].name}.`, w.att.concat(w.def).includes(s.player));
+}
+
+/** Is someone of realm `a`'s ruling house a ward of realm `b`? Then a will not attack b. */
+export function hostage(s: State, a: number, b: number): Char | undefined {
+  for (const id in s.chars) {
+    const c = s.chars[id];
+    if (!c.died && c.heldBy === b && c.dyn === s.realms[a].dyn) return c;
+  }
+  return undefined;
+}
+
+// ---- Lords' banners ---------------------------------------------------------
+
+export function raiseLevy(s: State, r: Realm, id: number): Fleet | null {
+  const l = r.lords[id], c = s.chars[id];
+  if (!l || l.guard < 110 || s.fleets.some(f => f.levy === id)) return null;
+  const lands = s.systems.filter(y => y.lord === id && y.owner === r.id && !y.occ);
+  if (!lands.length) return null;
+  const at = lands.sort((a, b) => b.rich - a.rich)[0];
+  const wings = buildWings(r.doctrine, l.guard);
+  l.guard = 0;
+  return makeFleet(s, r.id, at.id, wings, {
+    name: `${s.dyns[c.dyn].name} Banners`, levy: id, cmd: adult(s, c) && !c.heldBy && !s.fleets.some(f => f.cmd === id) ? id : 0,
+  });
+}
+export function disband(s: State, f: Fleet): void {
+  const l = s.realms[f.realm]?.lords[f.levy];
+  if (l) l.guard += points(f.ships);
+  s.fleets = s.fleets.filter(x => x !== f);
+}
+
+// ---- Sieges and claims --------------------------------------------------------
+
+export const siegeDays = (s: State, id: number) => {
+  const y = s.systems[id], r = s.realms[y.owner];
+  if (y.occ) return 5;
+  return y.owner ? 8 + 6 * y.bastion + (r?.seat === id ? 12 : 0) : 6;
+};
+
+export function siegeTick(s: State): void {
+  for (const y of s.systems) {
+    const here = s.fleets.filter(f => f.sys === y.id && !f.path.length && !f.rout);
+    if (!here.length) { y.siege = Math.max(0, y.siege - 2); continue; }
+    const holder = y.occ || y.owner;
+    const mates = here.filter(f => holder && !hostile(s, f.realm, holder) );
+    const foes = here.filter(f => (holder ? hostile(s, f.realm, holder) && !s.realms[f.realm].reaver : !s.realms[f.realm].reaver));
+    if (!foes.length || (holder && mates.some(m => foes.some(f => hostile(s, m.realm, f.realm)))) || here.some(f => foes.some(g => hostile(s, f.realm, g.realm)))) {
+      y.siege = Math.max(0, y.siege - 2); continue;
+    }
+    // A lord under attack raises whatever they have.
+    if (!y.occ && y.lord && y.siege === 0) {
+      const f = raiseLevy(s, s.realms[y.owner], y.lord);
+      if (f) { f.sys = y.id; continue; }
+    }
+    y.siege++;
+    if (y.siege < siegeDays(s, y.id)) continue;
+    y.siege = 0;
+    const by = foes[0].realm, mine = by === s.player || y.owner === s.player;
+    if (!y.owner) {
+      y.owner = by;
+      log(s, 'realm', `${s.realms[by].name} claims ${y.name}.`, mine);
+    } else if (y.occ) {
+      const free = by === y.owner || !hostile(s, by, y.owner);
+      y.occ = free ? 0 : by;
+      log(s, 'war', free ? `${y.name} is liberated.` : `${s.realms[by].name} takes over the occupation of ${y.name}.`, mine);
+    } else {
+      y.occ = by;
+      y.pile = 0;
+      if (y.depot > 0) y.depot = Math.floor(y.depot / 2);
+      log(s, 'war', `${y.name} falls to ${s.realms[by].name}.`, mine);
+      const w = warBetween(s, by, y.owner);
+      if (w) w.score = clamp(w.score + 6 * sideOf(w, by), -100, 100);
+    }
+  }
+}
+
+// ---- Battles ------------------------------------------------------------------
+
+function makeSide(s: State, realm: number, fleets: Fleet[], sys: number): Side {
+  const lead = fleets.slice().sort((a, b) => (alive(s.chars[b.cmd]) ? 1 : 0) - (alive(s.chars[a.cmd]) ? 1 : 0) || points(b.ships) - points(a.ships))[0];
+  const y = s.systems[sys];
+  const home = y.owner && !y.occ && fleets.some(f => f.realm === y.owner) ? 1 + 0.08 * y.bastion : 1;
+  return { realm, fleets: fleets.map(f => f.id), cmd: lead.cmd, power: fleets.reduce((n, f) => n + fleetPower(s, f), 0) * home };
+}
+
+/** Find the next clash. The player's own battles pause the world instead of resolving. */
+export function battleTick(s: State): void {
+  const bySys = new Map<number, Fleet[]>();
+  for (const f of s.fleets) if (!f.rout && f.t === 0 && shipCount(f) >= 1) bySys.set(f.sys, [...(bySys.get(f.sys) ?? []), f]);
+  for (const [sys, list] of bySys) {
+    if (list.length < 2) continue;
+    let pair: [Fleet, Fleet] | null = null;
+    for (const f of list) { const g = list.find(o => hostile(s, f.realm, o.realm)); if (g) { pair = [f, g]; break; } }
+    if (!pair) continue;
+    const [f, g] = pair[1].realm === s.player ? [pair[1], pair[0]] : pair;
+    const a = list.filter(x => x.realm === f.realm || (hostile(s, x.realm, g.realm) && !hostile(s, x.realm, f.realm) && x.realm !== g.realm));
+    const b = list.filter(x => !a.includes(x) && (x.realm === g.realm || (hostile(s, x.realm, f.realm) && !hostile(s, x.realm, g.realm))));
+    // The player leads their side if any of their ships are in it.
+    const aLead = a.some(x => x.realm === s.player) ? s.player : f.realm, bLead = b.some(x => x.realm === s.player) ? s.player : g.realm;
+    let p: Pending = { sys, a: makeSide(s, aLead, a, sys), b: makeSide(s, bLead, b, sys), day: s.day };
+    if (bLead === s.player) p = { ...p, a: p.b, b: p.a };
+    if (p.a.realm === s.player && !s.autopilot) { s.battle = p; return; }
+    finishBattle(s, p, autoResolve(s, p));
+  }
+}
+
+export interface Outcome {
+  /** 0 = side a won, 1 = side b. */
+  winner: 0 | 1;
+  /** Ships left per class for each side. */
+  left: [number[], number[]];
+  /** Whether each side lost its flagship. */
+  flag: [boolean, boolean];
+}
+export function sideShips(s: State, d: Side): number[] {
+  const n = new Array(10).fill(0);
+  for (const id of d.fleets) { const f = s.fleets.find(x => x.id === id); if (f) f.ships.forEach((v, c) => { n[c] += v; }); }
+  return n;
+}
+
+/** Quick result for battles nobody is watching. Tuned against the real battle sim (see scripts/calibrate.ts). */
+export function autoResolve(s: State, p: Pending): Outcome {
+  const pa = p.a.power * (0.88 + rnd(s) * 0.24), pb = p.b.power * (0.88 + rnd(s) * 0.24);
+  const w: 0 | 1 = pa >= pb ? 0 : 1;
+  const q = clamp(Math.min(pa, pb) / Math.max(pa, pb, 1), 0, 1);
+  const winLoss = 0.42 * Math.pow(q, 1.9), loseLoss = 0.76 + rnd(s) * 0.12;
+  const cut = (ships: number[], loss: number) => ships.map(v => Math.max(0, v * (1 - clamp(loss * (0.8 + rnd(s) * 0.4), 0, 1))));
+  const a = sideShips(s, p.a), b = sideShips(s, p.b);
+  return {
+    winner: w, left: [cut(a, w === 0 ? winLoss : loseLoss), cut(b, w === 1 ? winLoss : loseLoss)],
+    flag: [chance(s, w === 0 ? 0.12 * q : 0.5), chance(s, w === 1 ? 0.12 * q : 0.5)],
+  };
+}
+
+export interface Report {
+  sys: number; won: boolean; winner: number; loser: number; before: [number, number]; after: [number, number];
+  fate: { who: number; what: string }[]; loot: number; score: number;
+}
+
+export function finishBattle(s: State, p: Pending, o: Outcome): Report {
+  s.battle = null;
+  const sides = [p.a, p.b] as const;
+  const win = sides[o.winner], lose = sides[1 - o.winner];
+  const before = sides.map(d => sideShips(s, d)) as [number[], number[]];
+  const y = s.systems[p.sys];
+  const lostPts = [0, 1].map(i => points(before[i]) - points(o.left[i]));
+  const lostFrac = [0, 1].map(i => lostPts[i] / Math.max(1, points(before[i])));
+  const wr = s.realms[win.realm], lr = s.realms[lose.realm];
+  const mine = win.realm === s.player || lose.realm === s.player;
+  const names = sides.map(d => s.chars[d.cmd]);
+
+  // Spread the survivors back over the fleets that fought.
+  sides.forEach((d, i) => {
+    for (const id of d.fleets) {
+      const f = s.fleets.find(x => x.id === id);
+      if (!f) continue;
+      f.ships = f.ships.map((v, c) => (before[i][c] > 0 ? (v * Math.min(o.left[i][c], before[i][c])) / before[i][c] : 0));
+      f.supply *= 0.8;
+      tidy(s, f);
+    }
+  });
+  let loot = 0;
+  for (const id of lose.fleets) {
+    const f = s.fleets.find(x => x.id === id);
+    if (!f) continue;
+    if (s.realms[f.realm].reaver) { s.fleets = s.fleets.filter(x => x !== f); continue; }
+    retreat(s, f);
+  }
+  if (lr.reaver) { loot = Math.round(20 + points(before[1 - o.winner]) * 0.12); wr.credits += loot; wr.alloy += loot * 0.4; }
+
+  const fate: Report['fate'] = [];
+  const lc = names[1 - o.winner], wc = names[o.winner];
+  if (alive(wc)) {
+    wc.wins++;
+    if (o.flag[o.winner] && chance(s, 0.3)) { fate.push({ who: wc.id, what: 'died winning it' }); kill(s, wc, `was killed winning the battle of ${y.name}`, lc?.id ?? 0); }
+    else if (o.flag[o.winner]) { wc.scar = true; fate.push({ who: wc.id, what: 'was wounded' }); }
+  }
+  if (alive(lc) && !lr.reaver) {
+    const roll = rnd(s);
+    const [pk, pc] = wr.reaver ? [0.2, 0] : o.flag[1 - o.winner] ? [0.3, 0.45] : [0.04, 0.16];
+    if (roll < pk) { fate.push({ who: lc.id, what: 'was killed' }); kill(s, lc, `was killed at the battle of ${y.name}`, wc?.id ?? wr.ruler); }
+    else if (roll < pk + pc) { fate.push({ who: lc.id, what: 'was captured' }); capture(s, lc, wr); }
+    else if (o.flag[1 - o.winner]) { lc.scar = true; fate.push({ who: lc.id, what: 'escaped, wounded' }); }
+  }
+
+  const w = warBetween(s, win.realm, lose.realm);
+  let swing = 0;
+  if (w) {
+    const ref = Math.max(500, realmPower(s, lose.realm) + lostPts[1 - o.winner]);
+    swing = Math.round(clamp(6 + (42 * lostPts[1 - o.winner]) / ref, 6, 40));
+    w.score = clamp(w.score + swing * sideOf(w, win.realm), -100, 100);
+    w.battles.push({ day: s.day, sys: p.sys, won: win.realm, text: `${wr.name} beat ${lr.name} at ${y.name}` });
+    if (ruler(s, lr)?.motive === 'glory') remember(s, ruler(s, lr), ruler(s, wr), 14, `Beat us fairly at ${y.name}`, 10);
+  }
+  if (!lr.reaver) wr.renown += 4;
+  lr.renown = Math.max(0, lr.renown - 3);
+  if (!wr.reaver) wr.weary = clamp(wr.weary + lostFrac[o.winner] * 16, 0, 100);
+  if (!lr.reaver) lr.weary = clamp(lr.weary + lostFrac[1 - o.winner] * 24, 0, 100);
+  if (mine) {
+    const won = win.realm === s.player;
+    stationThought(s, won ? 10 : -8, won ? `We won at ${y.name}` : `We were beaten at ${y.name}`, 80);
+    log(s, 'war', `${won ? 'Victory' : 'Defeat'} at ${y.name}: ${wr.name} beat ${lr.name}${fate.length ? `. ${fate.map(f => `${s.chars[f.who].name} ${f.what}`).join('; ')}` : ''}.`, true);
+  } else if (!wr.reaver && !lr.reaver) log(s, 'war', `${wr.name} beats ${lr.name} at ${y.name}.`);
+  return {
+    sys: p.sys, won: win.realm === s.player, winner: win.realm, loser: lose.realm, fate, loot, score: swing,
+    before: before.map(v => Math.round(v.reduce((a, b) => a + b, 0))) as [number, number],
+    after: o.left.map(v => Math.round(v.reduce((a, b) => a + b, 0))) as [number, number],
+  };
+}
+
+/** Fall back to the nearest friendly system without an enemy in it. */
+export function retreat(s: State, f: Fleet): void {
+  const r = s.realms[f.realm];
+  let best: number[] | null = null;
+  for (const y of s.systems) {
+    if (y.id === f.sys || !(y.owner === f.realm || allied(s, y.owner, f.realm)) || y.occ) continue;
+    if (s.fleets.some(o => o.sys === y.id && !o.rout && hostile(s, o.realm, f.realm))) continue;
+    const p = route(s, f.sys, y.id);
+    if (p && p.length && (!best || p.length - (y.id === r.seat ? 0.5 : 0) < best.length)) best = p;
+  }
+  f.t = 0;
+  f.path = best ?? [near(s, f.sys)[0]];
+  f.rout = true;
+}
+/** Slip away before a fight: costs some ships, keeps the fleet. */
+export function withdraw(s: State, p: Pending): void {
+  s.battle = null;
+  for (const id of p.a.fleets) {
+    const f = s.fleets.find(x => x.id === id);
+    if (!f) continue;
+    f.ships = f.ships.map(v => v * 0.93);
+    tidy(s, f);
+    retreat(s, f);
+  }
+  const w = warBetween(s, p.a.realm, p.b.realm);
+  if (w) w.score = clamp(w.score - 4 * sideOf(w, p.a.realm), -100, 100);
+  log(s, 'war', `Your fleet slips away from ${s.systems[p.sys].name}, losing its stragglers.`, true);
+}
+
+// ---- Captives -------------------------------------------------------------------
+
+export function capture(s: State, c: Char, by: Realm): void {
+  c.heldBy = by.id;
+  c.ward = false;
+  for (const f of s.fleets) if (f.cmd === c.id) f.cmd = 0;
+  const home = s.realms[c.realm];
+  if (by.id === s.player && !s.autopilot) { queueEvent(s, 'captive', { who: c.id }); return; }
+  if (c.realm === s.player && !s.autopilot) { queueEvent(s, 'ransom', { who: c.id, by: by.id }); return; }
+  // Between AI houses.
+  const boss = ruler(s, by), roll = rnd(s);
+  if ((has(boss, 'cruel') || boss.motive === 'vengeance') && roll < 0.3) {
+    log(s, 'world', `${by.name} executes ${fullName(s, c)}.`);
+    kill(s, c, `was executed by ${by.name}`, boss.id);
+  } else if (roll < 0.6 && home.credits > 40) { home.credits -= 40; by.credits += 40; c.heldBy = 0; }
+}
+export function release(s: State, c: Char): void { c.heldBy = 0; c.ward = false; }
+
+// ---- Peace ----------------------------------------------------------------------
+
+export interface Terms { systems: number[]; tribute: boolean; ward: boolean; gold: boolean; kneel: boolean }
+export const noTerms = (): Terms => ({ systems: [], tribute: false, ward: false, gold: false, kneel: false });
+
+export function termCost(s: State, w: War, t: Terms): number {
+  let n = 0;
+  for (const id of t.systems) {
+    const y = s.systems[id];
+    const goal = w.goal.kind === 'claim' && w.goal.sys === id;
+    n += (goal ? 10 : 14 + y.rich * 2) + (y.occ ? 0 : 20);
+  }
+  if (t.tribute) n += 12;
+  if (t.ward) n += 14;
+  if (t.gold) n += 10;
+  if (t.kneel) n += 45;
+  return n;
+}
+export function canKneel(s: State, winner: number, loser: number): boolean {
+  return held(s, loser).length <= 3 || realmPower(s, winner) > 2.2 * realmPower(s, loser);
+}
+export function wardFrom(s: State, r: Realm): Char | undefined {
+  const boss = ruler(s, r);
+  const kids = children(s, boss).filter(c => !c.died && !c.heldBy && c.realm === r.id && !isLord(s, c));
+  return kids.sort((a, b) => a.born - b.born)[0] ?? court(s, r.id).find(c => c.dyn === r.dyn && !c.heldBy && c.id !== r.ruler && !isLord(s, c));
+}
+
+/** Would `loser` sign these terms? Positive total = yes. */
+export function peaceReasons(s: State, w: War, winner: number, loser: number, t: Terms): Reason[] {
+  const l = s.realms[loser], boss = ruler(s, l);
+  const out: Reason[] = [];
+  out.push({ v: Math.round(favour(w, winner)), text: 'How the war is going' });
+  if (l.weary > 4) out.push({ v: Math.round(l.weary * 0.4), text: 'Tired of fighting' });
+  const ratio = realmPower(s, winner) / Math.max(150, realmPower(s, loser));
+  out.push({ v: Math.round(clamp((ratio - 1) * 12, -18, 18)), text: ratio >= 1 ? 'You have the bigger fleet' : 'They have the bigger fleet' });
+  if (s.systems[l.seat].occ) out.push({ v: 25, text: 'Their home station is occupied' });
+  if (Object.values(s.chars).some(c => !c.died && c.heldBy === winner && !c.ward && c.dyn === l.dyn)) out.push({ v: 12, text: 'You hold one of their own' });
+  if (has(boss, 'craven')) out.push({ v: 8, text: 'Craven' });
+  if (has(boss, 'proud')) out.push({ v: -7, text: 'Proud' });
+  if (has(boss, 'bold')) out.push({ v: -5, text: 'Bold' });
+  if (t.kneel && has(boss, 'proud')) out.push({ v: -12, text: 'Would rather die than kneel' });
+  const c = termCost(s, w, t);
+  if (c) out.push({ v: -c, text: 'What you are asking for' });
+  return out;
+}
+
+export function makePeace(s: State, w: War, winner: number, loser: number, t: Terms): void {
+  const wr = s.realms[winner], lr = s.realms[loser];
+  const wb = ruler(s, wr), lb = ruler(s, lr);
+  s.wars = s.wars.filter(x => x !== w);
+  const mates = sideOf(w, winner) === 1 ? w.att : w.def;
+  const got: string[] = [];
+  const mine = w.att.concat(w.def).includes(s.player);
+  if (t.kneel) { kneel(s, lr, wr, false); got.push('fealty'); } else {
+    for (const id of t.systems) {
+      const y = s.systems[id];
+      if (y.owner !== loser || lr.seat === id) continue;
+      give(s, id, y.occ && mates.includes(y.occ) ? y.occ : winner);
+      got.push(y.name);
+    }
+    if (t.tribute) { lr.tributeTo = winner; lr.tributeUntil = s.day + 5 * YEAR; got.push('five years of tribute'); }
+    if (t.gold) { const n = Math.min(120, Math.max(30, lr.credits)); lr.credits -= n; wr.credits += n; got.push(`${Math.round(n)} credits`); }
+    if (t.ward) { const c = wardFrom(s, lr); if (c) { c.heldBy = winner; c.ward = true; s.told[`ward${c.id}`] = s.day + 8 * YEAR; got.push(`${c.name} as a ward`); } }
+    const f = favour(w, winner), c = termCost(s, w, t);
+    if (c > 0) remember(s, lb, wb, -Math.round(8 + c / 5), 'Took from us at the peace table', 10, true);
+    if (f > 30 && c < f * 0.4) { remember(s, lb, wb, 26, 'Was merciful in victory', 14, true); }
+  }
+  for (const y of s.systems) {
+    if (!y.occ) continue;
+    const a = sideOf(w, y.occ), b = sideOf(w, y.owner);
+    if (a && b && a !== b) y.occ = 0;
+  }
+  // Captives go home when the guns stop. Wards stay.
+  for (const id in s.chars) {
+    const c = s.chars[id];
+    if (!c.died && c.heldBy && !c.ward) { const a = sideOf(w, c.heldBy), b = sideOf(w, c.realm); if (a && b && a !== b) release(s, c); }
+  }
+  if (s.league && w.goal.kind === 'league') {
+    // A league that wins breaks the giant's strongest lord loose; either way it is done.
+    if (winner !== s.league.target && favour(w, winner) > 40) freeStrongest(s, s.realms[s.league.target]);
+    log(s, 'world', `The League against ${s.realms[s.league.target].name} disbands.`, true);
+    s.league = null;
+    s.told.league = s.day + 6 * YEAR;
+  }
+  if (w.goal.kind === 'freedom' && winner === w.def[0] && favour(w, winner) > 45 && s.realms[loser].alive && !t.kneel) crush(s, lr, wr);
+  homeward(s, w);
+  log(s, 'war', `Peace between ${wr.name} and ${lr.name}${got.length ? `: ${wr.name} gains ${got.join(', ')}` : ', with nothing changed'}.`, mine);
+}
+
+function homeward(s: State, w: War): void {
+  for (const f of s.fleets.slice()) {
+    if (!sideOf(w, f.realm)) continue;
+    if (f.levy && !enemiesOf(s, f.realm).length) { disband(s, f); continue; }
+  }
+}
+
+/** Move a system to a new realm, cleanly. */
+export function give(s: State, id: number, to: number): void {
+  const y = s.systems[id], old = s.realms[y.owner];
+  if (old && y.lord) {
+    const lord = y.lord;
+    y.lord = 0;
+    if (!s.systems.some(o => o.lord === lord)) dropLord(old, lord);
+  }
+  y.owner = to; y.occ = 0; y.siege = 0; y.pile = 0; y.lord = 0;
+  for (const c of s.convoys) if (c.realm === old?.id && c.dest === id && c.phase === 'out' && c.good !== 'supply') c.amount = 0;
+}
+export function dropLord(r: Realm, id: number): void { delete r.lords[id]; }
+
+export function endRealm(s: State, r: Realm): void {
+  r.alive = false;
+  s.convoys = s.convoys.filter(c => c.realm !== r.id);
+  s.fleets = s.fleets.filter(f => f.realm !== r.id);
+  s.pacts = s.pacts.filter(p => !p.includes(r.id));
+  for (const id in s.chars) if (s.chars[id].heldBy === r.id) release(s, s.chars[id]);
+  for (const y of s.systems) if (y.occ === r.id) y.occ = 0;
+  for (const w of s.wars.slice()) {
+    if (!sideOf(w, r.id)) continue;
+    w.att = w.att.filter(x => x !== r.id); w.def = w.def.filter(x => x !== r.id);
+    if (!w.att.length || !w.def.length) {
+      s.wars = s.wars.filter(x => x !== w);
+      for (const y of s.systems) if (y.occ && y.owner && !hostile(s, y.occ, y.owner)) y.occ = 0;
+      homeward(s, w);
+    }
+  }
+  if (s.league) {
+    s.league.members = s.league.members.filter(m => m !== r.id);
+    if (s.league.target === r.id || s.league.members.length < 2) s.league = null;
+    else if (s.league.leader === r.id) s.league.leader = s.league.members[0];
+  }
+}
+
+/** A house joins another as lords, keeping its people, its name and its opinions. */
+export function kneel(s: State, r: Realm, to: Realm, willing: boolean): void {
+  const boss = ruler(s, r);
+  const guards = s.fleets.filter(f => f.realm === r.id).reduce((n, f) => n + points(f.ships), 0);
+  const lands = held(s, r.id);
+  const oldLords = { ...r.lords };
+  to.credits += Math.max(0, r.credits * 0.5); to.alloy += r.alloy * 0.5;
+  endRealm(s, r);
+  for (const c of court(s, r.id)) { c.realm = to.id; c.council = false; }
+  for (const y of lands) {
+    y.owner = to.id; y.occ = 0; y.siege = 0;
+    if (!y.lord) y.lord = boss.id;
+  }
+  for (const id in oldLords) to.lords[id] = { ...oldLords[id], plot: 0 };
+  to.lords[boss.id] = { guard: guards * 0.6, tax: 1, plot: 0, asked: 0 };
+  if (willing) remember(s, boss, ruler(s, to), 25, 'Took us in when we stood alone', 15);
+  else remember(s, boss, ruler(s, to), -22, 'Made me kneel', 18);
+  to.renown += 8;
+  log(s, 'realm', willing ? `${r.name} asks for the protection of ${to.name} and becomes its vassal.` : `${fullName(s, boss)} kneels to ${to.name}.`, to.id === s.player);
+}
+
+/** One or more lords leave together as a new realm and fight for it. */
+export function secede(s: State, from: Realm, ids: number[], fight = true): Realm | null {
+  const lead = s.chars[ids[0]];
+  const lands = s.systems.filter(y => y.owner === from.id && ids.includes(y.lord) && y.id !== from.seat);
+  if (!lead || !lands.length) return null;
+  const d = s.dyns[lead.dyn];
+  const taken = new Set(Object.values(s.realms).filter(r => r.alive).map(r => r.color));
+  if (!d.color || taken.has(d.color)) d.color = COLORS.find(c => !taken.has(c)) ?? '#9aa2ad';
+  const same = Object.values(s.realms).some(r => r.alive && r.dyn === d.id);
+  const own = lands.filter(y => y.lord === lead.id).sort((a, b) => b.rich + b.works - a.rich - a.works);
+  const seat = (own[0] ?? lands[0]);
+  let guard = 0;
+  for (const id of ids) guard += from.lords[id]?.guard ?? 0;
+  const r = makeRealm(s, d, { name: same ? `${seat.name} ${d.name}s` : `House ${d.name}`, color: d.color, seat: seat.id, from: from.id, credits: 200, alloy: 90, haulers: 4, doctrine: from.doctrine });
+  r.ruler = lead.id;
+  for (const id of ids) {
+    const c = s.chars[id];
+    for (const o of court(s, from.id)) {
+      // Their household goes with them.
+      if (o.id === id || (o.spouse === id && !(isLord(s, o) && !ids.includes(o.id))) || ((o.father === id || o.mother === id) && !isRuler(s, o) && !(isLord(s, o) && !ids.includes(o.id)))) { if (o.id !== from.ruler) { o.realm = r.id; o.council = false; } }
+    }
+    if (id !== lead.id) r.lords[id] = { guard: 0, tax: 1, plot: 0, asked: 0 };
+    delete from.lords[id];
+    remember(s, ruler(s, from), c, -35, 'Betrayed us and broke away', 15, true);
+  }
+  for (const y of lands) { y.owner = r.id; y.occ = 0; y.siege = 0; if (y.lord === lead.id) y.lord = 0; }
+  // The banners they already had in the field stay loyal to them.
+  for (const f of s.fleets) if (f.realm === from.id && ids.includes(f.levy)) { f.realm = r.id; f.levy = 0; f.path = []; f.t = 0; }
+  // Officers and whole crews go over with them, and the guard fills out into a real fleet.
+  const pts = Math.max(500, guard * 1.25);
+  makeFleet(s, r.id, seat.id, buildWings(r.doctrine, pts)).cmd = lead.heldBy ? 0 : lead.id;
+  if (pts > 1500) makeFleet(s, r.id, seat.id, buildWings(r.doctrine, 300)).cmd = bestCommander(s, r)?.id ?? 0;
+  from.weary = clamp(from.weary + 6, 0, 100);
+  log(s, 'realm', `${fullName(s, lead)} breaks away from ${from.name} with ${lands.length} system${lands.length > 1 ? 's' : ''}${ids.length > 1 ? ` and ${ids.length - 1} other lord${ids.length > 2 ? 's' : ''}` : ''}.`, true);
+  if (fight) startWar(s, r.id, from.id, { kind: 'freedom' });
+  return r;
+}
+
+export function freeStrongest(s: State, r: Realm): void {
+  const ids = Object.keys(r.lords).map(Number).sort((a, b) => s.systems.filter(y => y.lord === b).length - s.systems.filter(y => y.lord === a).length);
+  if (ids.length) secede(s, r, ids.slice(0, Math.max(1, Math.floor(ids.length / 2))), false);
+}
+
+/** A failed rebellion: lands go back to the ruler, the rebel is at their mercy. */
+export function crush(s: State, rebel: Realm, to: Realm): void {
+  const boss = ruler(s, rebel);
+  const lands = held(s, rebel.id);
+  endRealm(s, rebel);
+  for (const c of court(s, rebel.id)) c.realm = to.id;
+  for (const y of lands) { y.owner = to.id; y.lord = 0; y.occ = 0; }
+  to.renown += 6;
+  log(s, 'realm', `The rebellion of ${fullName(s, boss)} is crushed. Their systems return to ${to.name}.`, to.id === s.player);
+  if (to.id === s.player && !s.autopilot) { boss.heldBy = to.id; queueEvent(s, 'traitor', { who: boss.id }); return; }
+  if (!boss.died && (has(ruler(s, to), 'cruel') || chance(s, 0.3))) kill(s, boss, `was executed by ${to.name} for treason`, to.ruler);
+}
+
+export function warScoreTick(s: State): void {
+  for (const w of s.wars) {
+    let d = 0;
+    for (const y of s.systems) {
+      if (!y.occ) continue;
+      const a = sideOf(w, y.occ), b = sideOf(w, y.owner);
+      if (!a || !b || a === b) continue;
+      const main = y.owner === w.att[0] || y.owner === w.def[0];
+      const goal = w.goal.kind === 'claim' && w.goal.sys === y.id;
+      d += a * (goal ? 0.22 : 0.08) * (main ? 1 : 0.4) + (s.realms[y.owner].seat === y.id ? a * 0.3 : 0);
+    }
+    if (d === 0) w.score *= 0.9985;
+    w.score = clamp(w.score + d, -100, 100);
+    for (const r of w.att.concat(w.def)) s.realms[r].weary = clamp(s.realms[r].weary + 0.035, 0, 100);
+  }
+}

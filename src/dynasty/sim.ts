@@ -1,0 +1,44 @@
+// One day of the galaxy. The player's own battles and decisions stop the clock.
+
+import { me, realmList, type State } from './core.ts';
+import { economyTick, moveTick } from './economy.ts';
+import { storyTick, viewEvent } from './events.ts';
+import { courtTick, lifeTick } from './people.ts';
+import { commandTick, installHooks, politicsTick } from './politics.ts';
+import { stationTick } from './station.ts';
+import { battleTick, siegeTick, warScoreTick } from './war.ts';
+
+installHooks();
+
+export const blocked = (s: State) => !!s.battle || s.events.length > 0;
+
+export function tick(s: State): void {
+  if (s.battle) return;
+  s.day++;
+  const day = Math.floor(s.day);
+  moveTick(s);
+  battleTick(s);
+  if (s.battle) return;
+  siegeTick(s);
+  economyTick(s);
+  stationTick(s);
+  warScoreTick(s);
+  politicsTick(s);
+  if (day % 10 === 0) lifeTick(s);
+  if (day % 30 === 3) for (const r of realmList(s)) courtTick(s, r);
+  commandTick(s);
+  storyTick(s);
+  // Drop decisions that no longer apply.
+  s.events = s.events.filter(e => viewEvent(s, e));
+}
+
+/** Goals for the first stretch, ticked off from the state itself. */
+export const GOALS: { id: string; text: string; done: (s: State) => boolean }[] = [
+  { id: 'build', text: 'Station: build a room. Quarters bring in more people.', done: s => s.station.mods.length > 9 },
+  { id: 'nest', text: 'Galaxy: send the Home Fleet to clear the Reavers next door, and stay six days to claim the system.', done: s => s.systems.filter(y => y.owner === s.player).length > 3 },
+  { id: 'hauler', text: 'Station: buy a hauler so the new system pays.', done: s => me(s).haulers >= 5 },
+  { id: 'person', text: 'Court: open a rival, read what they want, and make one deal.', done: s => s.pacts.some(p => p.includes(s.player)) || !!s.goals.deal },
+  { id: 'depot', text: 'Galaxy: put a depot on the border you expect trouble from.', done: s => s.systems.some(y => y.owner === s.player && y.depot >= 0) },
+  { id: 'lord', text: 'Court: when you hold more than you can grip, make someone a lord.', done: s => Object.keys(me(s).lords).length > 0 },
+];
+export function goalTick(s: State): void { for (const g of GOALS) if (!s.goals[g.id] && g.done(s)) s.goals[g.id] = true; }

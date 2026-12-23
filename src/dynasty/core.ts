@@ -1,0 +1,422 @@
+// State shape, constants and small helpers. The whole game state is plain JSON:
+// no classes, no functions, no DOM, so it saves, loads and runs headless.
+
+export const YEAR = 120;
+/** Days a fleet or hauler needs for one lane. */
+export const JUMP = 6;
+
+export type Good = 'food' | 'ore' | 'fuel' | 'trade';
+export type Motive = 'vengeance' | 'wealth' | 'glory' | 'safety' | 'legacy' | 'crown';
+export type Skill = 'command' | 'steward' | 'charm' | 'guile';
+export type Trait =
+  | 'bold' | 'craven' | 'honest' | 'sly' | 'kind' | 'cruel' | 'proud' | 'humble'
+  | 'greedy' | 'generous' | 'ambitious' | 'content' | 'wrathful' | 'patient';
+
+export const TRAIT_PAIRS: [Trait, Trait][] = [
+  ['bold', 'craven'], ['honest', 'sly'], ['kind', 'cruel'], ['proud', 'humble'],
+  ['greedy', 'generous'], ['ambitious', 'content'], ['wrathful', 'patient'],
+];
+export const OPPOSITE: Record<string, Trait> = {};
+for (const [a, b] of TRAIT_PAIRS) { OPPOSITE[a] = b; OPPOSITE[b] = a; }
+
+export interface Memory {
+  /** Character this is about. */
+  who: number;
+  /** Dynasty it also colours (0 = just the person). */
+  dyn: number;
+  v: number;
+  text: string;
+  day: number;
+  /** Years until it is forgotten. */
+  years: number;
+}
+
+export interface Char {
+  id: number;
+  name: string;
+  dyn: number;
+  realm: number;
+  fem: boolean;
+  born: number;
+  died: number;
+  cause: string;
+  father: number;
+  mother: number;
+  spouse: number;
+  skills: Record<Skill, number>;
+  traits: Trait[];
+  motive: Motive;
+  genes: number[];
+  scar: boolean;
+  mem: Memory[];
+  /** Realm holding this person prisoner or as a ward (0 = free). */
+  heldBy: number;
+  ward: boolean;
+  /** Seat on the council: a lord's wish that can be granted. */
+  council: boolean;
+  /** Childhood focus chosen by the family. */
+  focus: Skill | '';
+  /** Battles won in command. */
+  wins: number;
+}
+
+export interface Lord {
+  /** Combat strength of their household guard, in fleet points. */
+  guard: number;
+  /** 0 light, 1 fair, 2 heavy. */
+  tax: number;
+  /** 0-100, how far they are along with breaking away. */
+  plot: number;
+  /** Day of the last formal demand. */
+  asked: number;
+}
+
+export interface Sys {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  kind: Good;
+  rich: number;
+  works: number;
+  bastion: number;
+  /** Supply stored here; -1 means there is no depot. */
+  depot: number;
+  owner: number;
+  /** Lord character holding it (0 = ruled directly). */
+  lord: number;
+  occ: number;
+  /** Days an enemy has sat here unopposed. */
+  siege: number;
+  pile: number;
+  sector: number;
+}
+
+export interface Realm {
+  id: number;
+  dyn: number;
+  name: string;
+  color: string;
+  ruler: number;
+  /** Named heir (0 = eldest child). */
+  heir: number;
+  seat: number;
+  food: number;
+  ore: number;
+  fuel: number;
+  alloy: number;
+  credits: number;
+  haulers: number;
+  renown: number;
+  /** War tiredness 0-100. */
+  weary: number;
+  lords: Record<number, Lord>;
+  queue: { cls: number; work: number }[];
+  doctrine: string;
+  alive: boolean;
+  /** Pirates: no politics, no economy. */
+  reaver: boolean;
+  /** Realm we pay tribute to and until which day. */
+  tributeTo: number;
+  tributeUntil: number;
+  /** Realm this one broke away from. */
+  from: number;
+  lastWar: number;
+  born: number;
+  /** Day the current ruler took the chair. */
+  reign: number;
+}
+
+export interface Dyn { id: number; name: string; color: string }
+
+export interface Fleet {
+  id: number;
+  realm: number;
+  name: string;
+  cmd: number;
+  sys: number;
+  path: number[];
+  /** Days into the current lane. */
+  t: number;
+  /** Living ships per class id. */
+  ships: number[];
+  /** Wings per class id the ships belong to. */
+  wings: number[];
+  supply: number;
+  /** Falling back after a defeat: cannot fight or be ordered until it arrives. */
+  rout: boolean;
+  /** Lord whose guard this is (0 = the realm's own). */
+  levy: number;
+  auto: boolean;
+}
+
+export interface Convoy {
+  id: number;
+  realm: number;
+  good: Good | 'supply';
+  amount: number;
+  /** out = heading to pick up (or deliver supply), back = heading home. */
+  phase: 'out' | 'back';
+  sys: number;
+  path: number[];
+  t: number;
+  /** Destination system (pickup, or depot delivery). */
+  dest: number;
+  /** Fleet being supplied (0 = none). */
+  fleet: number;
+}
+
+export type Goal =
+  | { kind: 'claim'; sys: number }
+  | { kind: 'avenge'; who: number }
+  | { kind: 'fealty' }
+  | { kind: 'freedom' }
+  | { kind: 'league' };
+
+export interface War {
+  id: number;
+  att: number[];
+  def: number[];
+  goal: Goal;
+  /** -100 (defenders winning) to 100 (attackers winning). */
+  score: number;
+  start: number;
+  battles: { day: number; sys: number; won: number; text: string }[];
+}
+
+export interface League { target: number; leader: number; members: number[]; since: number }
+
+export interface Ev { id: number; kind: string; day: number; d: Record<string, number | string> }
+export interface Log { day: number; text: string; kind: 'war' | 'family' | 'realm' | 'station' | 'world'; mine: boolean }
+
+export interface Resident {
+  id: number;
+  name: string;
+  fem: boolean;
+  born: number;
+  genes: number[];
+  knack: string;
+  /** Module id they work in (0 = idle). */
+  job: number;
+  pinned: boolean;
+  mood: number;
+  /** Fleet they crew (0 = aboard the station). */
+  fleet: number;
+  cls: number;
+  friend: number;
+  rival: number;
+  love: number;
+  thoughts: { v: number; text: string; until: number }[];
+  since: number;
+}
+
+export interface Module { id: number; kind: string; x: number; y: number; done: number; on: boolean }
+
+export interface Station {
+  mods: Module[];
+  people: Resident[];
+  nextArrival: number;
+  /** Rolling per-day figures for the panel. */
+  rates: Record<string, number>;
+  strike: number;
+}
+
+export interface Side { realm: number; fleets: number[]; cmd: number; power: number }
+export interface Pending { sys: number; a: Side; b: Side; day: number }
+
+export interface State {
+  v: number;
+  rng: number;
+  day: number;
+  next: number;
+  player: number;
+  over: boolean;
+  dyns: Record<number, Dyn>;
+  systems: Sys[];
+  lanes: [number, number][];
+  realms: Record<number, Realm>;
+  chars: Record<number, Char>;
+  fleets: Fleet[];
+  convoys: Convoy[];
+  wars: War[];
+  /** Alliances as realm id pairs. */
+  pacts: [number, number][];
+  league: League | null;
+  station: Station;
+  events: Ev[];
+  log: Log[];
+  battle: Pending | null;
+  sectors: number;
+  lastStory: number;
+  /** Cooldowns so one-off stories do not repeat. */
+  told: Record<string, number>;
+  /** Headless tests: the player's realm plays itself. */
+  autopilot: boolean;
+  goals: Record<string, boolean>;
+}
+
+// ---- Random -----------------------------------------------------------------
+
+export function rnd(s: { rng: number }): number {
+  s.rng = (s.rng + 0x6d2b79f5) | 0;
+  let t = Math.imul(s.rng ^ (s.rng >>> 15), 1 | s.rng);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+export const int = (s: { rng: number }, a: number, b: number) => a + Math.floor(rnd(s) * (b - a + 1));
+export const pick = <T>(s: { rng: number }, a: readonly T[]): T => a[Math.floor(rnd(s) * a.length)];
+export const chance = (s: { rng: number }, p: number) => rnd(s) < p;
+export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+
+// ---- Lookups ----------------------------------------------------------------
+
+export const age = (s: State, c: Char) => Math.floor(((c.died || s.day) - c.born) / YEAR);
+export const adult = (s: State, c: Char) => s.day - c.born >= 16 * YEAR;
+export const alive = (c: Char | undefined): c is Char => !!c && !c.died;
+export const has = (c: Char, t: Trait) => c.traits.includes(t);
+export const me = (s: State) => s.realms[s.player];
+export const ruler = (s: State, r: Realm) => s.chars[r.ruler];
+export const realmList = (s: State) => Object.values(s.realms).filter(r => r.alive && !r.reaver);
+export const fullName = (s: State, c: Char) => `${c.name} ${s.dyns[c.dyn]?.name ?? ''}`.trim();
+export const held = (s: State, r: number) => s.systems.filter(y => y.owner === r);
+export const direct = (s: State, r: number) => s.systems.filter(y => y.owner === r && !y.lord);
+export const isRuler = (s: State, c: Char) => !!s.realms[c.realm] && s.realms[c.realm].alive && s.realms[c.realm].ruler === c.id;
+export const isLord = (s: State, c: Char) => !!s.realms[c.realm]?.lords[c.id];
+
+export function yearText(day: number): string {
+  return `Y${2400 + Math.floor(day / YEAR)}.${String((Math.floor(day) % YEAR) + 1).padStart(3, '0')}`;
+}
+
+export function log(s: State, kind: Log['kind'], text: string, mine = false): void {
+  s.log.push({ day: Math.floor(s.day), text, kind, mine });
+  if (s.log.length > 400) s.log.splice(0, s.log.length - 400);
+}
+
+export function queueEvent(s: State, kind: string, d: Ev['d'] = {}): void {
+  s.events.push({ id: s.next++, kind, day: s.day, d });
+}
+
+// ---- Lanes ------------------------------------------------------------------
+
+let adjFor: State | null = null;
+let adjCount = -1;
+let adj: number[][] = [];
+/** Neighbouring system ids. Rebuilt when the galaxy grows. */
+export function near(s: State, id: number): number[] {
+  if (adjFor !== s || adjCount !== s.lanes.length) {
+    adjFor = s; adjCount = s.lanes.length;
+    adj = s.systems.map(() => []);
+    for (const [a, b] of s.lanes) { adj[a].push(b); adj[b].push(a); }
+  }
+  return adj[id];
+}
+
+/**
+ * Cheapest route, not counting the start. `cost` prices entering a system.
+ * Returns null when there is no route.
+ */
+export function route(s: State, from: number, to: number, cost: (id: number) => number = () => 1): number[] | null {
+  if (from === to) return [];
+  const n = s.systems.length;
+  const dist = new Array<number>(n).fill(Infinity), prev = new Array<number>(n).fill(-1);
+  const open = [from];
+  dist[from] = 0;
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (dist[open[i]] < dist[open[bi]]) bi = i;
+    const u = open.splice(bi, 1)[0];
+    if (u === to) break;
+    for (const v of near(s, u)) {
+      const d = dist[u] + cost(v);
+      if (d < dist[v]) { if (dist[v] === Infinity) open.push(v); dist[v] = d; prev[v] = u; }
+    }
+  }
+  if (dist[to] === Infinity) return null;
+  const out: number[] = [];
+  for (let v = to; v !== from; v = prev[v]) out.push(v);
+  return out.reverse();
+}
+
+// ---- War and peace lookups --------------------------------------------------
+
+export function warBetween(s: State, a: number, b: number): War | undefined {
+  return s.wars.find(w => (w.att.includes(a) && w.def.includes(b)) || (w.att.includes(b) && w.def.includes(a)));
+}
+export function hostile(s: State, a: number, b: number): boolean {
+  if (a === b) return false;
+  if (s.realms[a]?.reaver || s.realms[b]?.reaver) return true;
+  return !!warBetween(s, a, b);
+}
+export const warsOf = (s: State, r: number) => s.wars.filter(w => w.att.includes(r) || w.def.includes(r));
+export const allied = (s: State, a: number, b: number) => s.pacts.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+export function enemiesOf(s: State, r: number): number[] {
+  const out = new Set<number>();
+  for (const w of s.wars) {
+    if (w.att.includes(r)) w.def.forEach(x => out.add(x));
+    else if (w.def.includes(r)) w.att.forEach(x => out.add(x));
+  }
+  return [...out];
+}
+export function neighbours(s: State, r: number): number[] {
+  const out = new Set<number>();
+  for (const y of s.systems) if (y.owner === r) {
+    for (const n of near(s, y.id)) {
+      const o = s.systems[n].owner;
+      if (o > 0 && o !== r && !s.realms[o].reaver) out.add(o);
+      // One empty system between us still counts as a border.
+      if (o <= 0) for (const m of near(s, n)) {
+        const p = s.systems[m].owner;
+        if (p > 0 && p !== r && !s.realms[p].reaver) out.add(p);
+      }
+    }
+  }
+  return [...out];
+}
+
+// ---- Ships ------------------------------------------------------------------
+
+// Mirrors battle/sim/defs.ts (checked by a test) so the strategy layer stays light.
+export const WING_SIZE = [0, 80, 48, 30, 14, 5, 1, 6, 4, 6];
+export const WING_COST = [0, 88, 112, 148, 176, 188, 330, 120, 42, 160];
+export const CLS_NAME = ['', 'Frigate', 'Destroyer', 'Cruiser', 'Battleship', 'Dreadnought', 'Titan', 'Carrier', 'Interdictor', 'Repair Tender'];
+export const CLS_USE = ['',
+  'Fast torpedo boats. Jump behind big ships.', 'Screen. Shreds frigates and strike craft.', 'Solid in any line.',
+  'Long guns, poor against small hulls.', 'Slow siege brawler, great armour.', 'Flagship. A lance and a rally aura.',
+  'Launches strike craft from far behind.', 'Slows enemies and blocks their jumps.', 'Repairs nearby ships. Keep it back.'];
+export const alloyCost = (cls: number) => Math.round(WING_COST[cls] * 0.36);
+export const creditCost = (cls: number) => Math.round(WING_COST[cls] * 0.22);
+
+export const wingCount = (f: Fleet) => f.wings.reduce((a, b) => a + b, 0);
+export const shipCount = (f: Fleet) => f.ships.reduce((a, b) => a + b, 0);
+export function points(ships: number[]): number {
+  let p = 0;
+  for (let c = 1; c < WING_COST.length; c++) p += ((ships[c] ?? 0) / WING_SIZE[c]) * WING_COST[c];
+  return p;
+}
+export const supplyCap = (f: Fleet) => Math.max(1, wingCount(f) * 3);
+export const supplyFrac = (f: Fleet) => clamp(f.supply / supplyCap(f), 0, 1);
+/** 0.5 when empty, 1 from a third full upwards. */
+export const supplyMod = (f: Fleet) => 0.5 + 0.5 * Math.min(1, supplyFrac(f) * 3);
+export function cmdMod(s: State, id: number): number {
+  const c = s.chars[id];
+  if (!alive(c)) return 0.92;
+  return 1 + (c.skills.command - 5) * 0.035 + (has(c, 'bold') ? 0.04 : has(c, 'craven') ? -0.04 : 0);
+}
+export const fleetPower = (s: State, f: Fleet) => points(f.ships) * supplyMod(f) * cmdMod(s, f.cmd);
+
+export function realmPower(s: State, r: number): number {
+  let p = 0;
+  for (const f of s.fleets) if (f.realm === r) p += points(f.ships);
+  for (const k in s.realms[r].lords) p += s.realms[r].lords[k].guard * 0.6;
+  return p;
+}
+
+/** Direct systems a ruler can run without strain. */
+export function grip(s: State, r: Realm): number {
+  const c = ruler(s, r);
+  const hall = r.id === s.player && s.station.mods.some(m => m.kind === 'office' && m.done <= s.day) ? 1 : 0;
+  return 3 + Math.floor((c?.skills.steward ?? 4) / 4) + hall;
+}
+export function strain(s: State, r: Realm): number {
+  return Math.max(0, direct(s, r.id).length - grip(s, r));
+}

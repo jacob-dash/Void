@@ -1,0 +1,293 @@
+// Side panels and the top bar for the galaxy and the station.
+
+import {
+  CLS_NAME, CLS_USE, JUMP, YEAR, alloyCost, creditCost, direct, enemiesOf, fleetPower, fullName, grip, held, hostile, me, near, points, realmPower,
+  ruler, shipCount, strain, supplyCap, supplyFrac, warsOf, wingCount, yearText, type Fleet, type State,
+} from '../dynasty/core.ts';
+import { buyBastion, buyDepot, buyHauler, buyModule, buyWorks, command, haulerBlock, lacks, scrapModule, split, worksCost } from '../dynasty/actions.ts';
+import {
+  BASTION, BUY, DEPOT, DEPOT_CAP, HAULER, LOAD, LOT, PILE_CAP, SELL, WORKS, appetite, atHome, buildDays, depotFor, guardCap, haulersBusy, haulersNeeded, jumps, orderFleet, queueWing, storeCap, trade, wingBlock, yieldOf, type Ware,
+} from '../dynasty/economy.ts';
+import { loyalty } from '../dynasty/people.ts';
+import { grant, joinFleets, lordCandidates, revoke } from '../dynasty/politics.ts';
+import { GOALS } from '../dynasty/sim.ts';
+import { MODS, aboard, assign, beds, berths, mood, moodTarget, output, power, ready, thoughts, workers } from '../dynasty/station.ts';
+import { disband, favour, siegeDays, sideOf } from '../dynasty/war.ts';
+import { G, acts, btn, close, esc, fig, go, link, meter, n0, open, realmDot, signed, tip, toast, tone, whyList, wingTip } from './ctx.ts';
+import { GOOD_COLOR } from './galaxy.ts';
+import { charFace, resFace } from './portrait.ts';
+
+const KIND = { food: 'Farm world', ore: 'Ore belts', fuel: 'Gas giant', trade: 'Trade world' } as const;
+const GIVES = { food: 'food', ore: 'ore', fuel: 'fuel', trade: 'credits' } as const;
+
+// ---- Top bar --------------------------------------------------------------------------
+
+function rate(k: string): string {
+  const a = G.past[0], b = G.past[G.past.length - 1];
+  if (!a || !b || b.day - a.day < 5) return '';
+  const v = (b.v[k] - a.v[k]) / (b.day - a.day);
+  return `<small class="${v < -0.05 ? 'bad' : ''}">${signed(v, 1)}/day</small>`;
+}
+export function topBar(s: State): string {
+  const r = me(s), c = ruler(s, r), busy = haulersBusy(s, r.id), cap = storeCap(s, r), need = haulersNeeded(s, r);
+  const res = (k: 'food' | 'ore' | 'fuel' | 'alloy' | 'credits', what: string, low = 10) =>
+    `<span${tip(`${what}${k === 'credits' ? '' : `<br>Stores hold ${Math.round(k === 'alloy' ? cap * 2.5 : cap)}.`}<br>The rate is your average over the last month, spending included.`)}><small>${k[0].toUpperCase() + k.slice(1)}</small><b class="${r[k] < low ? 'bad' : ''}">${n0(r[k])}</b>${rate(k) || '<small>&nbsp;</small>'}</span>`;
+  const tab = (id: string, name: string, key: string) => btn(name, 'screen', id, { cls: G.screen === id ? 'on' : '', tip: `Key ${key}` });
+  const sp = (v: number, l: string, t: string) => btn(l, 'speed', v, { cls: G.speed === v ? 'on mini' : 'mini', tip: t });
+  return `<div class="me" data-act="who" data-a="${c.id}">${charFace(s, c, 40)}<div><b>${esc(fullName(s, c))}</b><small>${Math.floor((s.day - c.born) / YEAR)} · renown ${n0(r.renown)}</small></div></div>
+  <div class="seg">${tab('map', 'Galaxy', '1')}${tab('station', 'Station', '2')}${tab('court', 'Court', '3')}${tab('log', 'Chronicle', '4')}</div>
+  <div class="res">${res('food', 'Feeds your station and half of every fleet supply.')}${res('ore', 'Smelted into alloy on your station.', 0)}${res('fuel', 'Runs the station and half of every fleet supply.')}${res('alloy', 'Builds everything.', 0)}${res('credits', 'From trade worlds, lords and the Commons.', 0)}
+  <span${tip(`Haulers are busy for the whole round trip, so distance costs you.<br>${busy} flying now, ${r.haulers} owned, ${berths(s)} berths.<br>About ${need.toFixed(1)} needed to bring everything home.`)}><small>Haulers</small><b class="${need > r.haulers + 0.4 ? 'warn' : ''}">${busy}/${r.haulers}</b><small>${need > r.haulers + 0.4 ? `need ${Math.ceil(need)}` : '&nbsp;'}</small></span></div>
+  <span class="gap"></span><span class="date">${yearText(s.day)}</span>
+  <div class="seg">${sp(0, '❚❚', 'Pause (Space)')}${sp(1, '1x', 'A day a second')}${sp(3, '3x', 'Three days a second')}${sp(8, '8x', 'Eight days a second')}</div>${btn('Menu', 'menu')}`;
+}
+
+// ---- Alerts ----------------------------------------------------------------------------
+
+function alerts(s: State): string {
+  const r = me(s), out: string[] = [];
+  const add = (cls: string, text: string, act: string, a: string | number = '', why = '') => out.push(`<div class="alert ${cls}" data-act="${act}" data-a="${a}"${tip(why)}>${text}</div>`);
+  for (const y of held(s, r.id)) {
+    if (y.siege > 0) add('bad', `${y.name} is under siege`, 'sys', y.id);
+    else if (y.occ && y.occ !== r.id) add('bad', `${y.name} is occupied by ${s.realms[y.occ].name}`, 'sys', y.id);
+  }
+  for (const f of s.fleets) if (f.realm === r.id && supplyFrac(f) < 0.25 && !(f.sys === r.seat && !f.path.length)) add('bad', `${esc(f.name)} is running out of supply`, 'fleet', f.id, 'Below a third full it fights worse. Bring it home, or put a depot next to it.');
+  if (r.food < 14) add('bad', 'The station is nearly out of food', 'screen', 'station', 'Build Hydroponics, or take a farm world.');
+  if (r.fuel < 12) add('bad', 'Fuel is nearly gone', 'sys', r.seat, 'You are buying it at a bad price. Take a gas giant or run fewer reactors.');
+  const p = power(s);
+  if (p.used > p.made) add('', `Station short of power (${Math.round(p.made)} of ${p.used})`, 'screen', 'station', 'Everything runs slower. Build or staff a reactor.');
+  const st = strain(s, r);
+  if (st) add('', `You hold ${st} more than you can grip`, 'screen', 'court', `You can run ${grip(s, r)} systems yourself. Each one past that makes all of them pay less. Grant one to a lord.`);
+  const need = haulersNeeded(s, r);
+  if (need > r.haulers + 0.4) add('', `Goods are piling up: ${Math.ceil(need)} haulers needed, ${r.haulers} owned`, 'screen', 'station');
+  for (const id in r.lords) if (r.lords[id].plot > 45 || loyalty(s, r, Number(id)) < -20) add('', `${s.chars[id].name} is unhappy and may break away`, 'who', id);
+  for (const c of Object.values(s.chars)) if (!c.died && c.heldBy === r.id && !c.ward) add('info', `You hold ${esc(fullName(s, c))} prisoner`, 'who', c.id);
+  if (aboard(s).length >= beds(s)) add('info', 'Every bed is taken. New quarters bring new people.', 'screen', 'station');
+  if (s.league?.target === r.id) add('bad', `A League of ${s.league.members.length} is sworn against you`, 'league');
+  return out.length ? `<h3>Needs you</h3>${out.slice(0, 7).join('')}` : '';
+}
+function wars(s: State): string {
+  return warsOf(s, s.player).map(w => {
+    const foe = s.realms[sideOf(w, s.player) === 1 ? w.def[0] : w.att[0]], v = favour(w, s.player);
+    return `<div class="alert bad" data-act="peace" data-a="${w.id}"${tip('Open the peace table')}>War with ${esc(foe.name)} <b class="${tone(v)}" style="float:right">${signed(v)}</b></div>`;
+  }).join('');
+}
+const fleetRow = (s: State, f: Fleet) => {
+  const c = s.chars[f.cmd];
+  return `<div class="item ${G.fleet === f.id ? 'on' : ''}" data-act="fleet" data-a="${f.id}">${c ? charFace(s, c, 34) : ''}<div class="grow"><b>${esc(f.name)}</b><small>${f.rout ? 'Falling back' : f.path.length ? `To ${s.systems[f.path[f.path.length - 1]].name}` : s.systems[f.sys].name}${f.auto ? ' · on its own' : ''}</small>${meter(supplyFrac(f) * 100)}</div><b class="num">${n0(fleetPower(s, f))}</b></div>`;
+};
+export function mapLeft(s: State): string {
+  const goals = GOALS.filter(g => !s.goals[g.id]);
+  const mine = s.fleets.filter(f => f.realm === s.player);
+  return `${goals.length ? `<h3>First steps</h3>${GOALS.map(g => `<div class="goal ${s.goals[g.id] ? 'done' : ''}"><i></i><span>${g.text}</span></div>`).join('')}` : ''}
+  ${warsOf(s, s.player).length ? `<h3>At war</h3>${wars(s)}` : ''}${alerts(s)}
+  <h3>Fleets</h3>${mine.map(f => fleetRow(s, f)).join('') || '<small>None. Order wings at the Station.</small>'}
+  ${Object.keys(me(s).lords).length && enemiesOf(s, s.player).length ? `<div class="wrap">${btn('Call the banners', 'banners', '', { tip: 'Loyal lords send their guard to war until peace.' })}</div>` : ''}`;
+}
+
+// ---- Selection on the map ----------------------------------------------------------------
+
+export function mapRight(s: State): string {
+  const f = s.fleets.find(x => x.id === G.fleet);
+  if (f) return fleetPanel(s, f);
+  if (G.sys >= 0 && s.systems[G.sys]) return sysPanel(s, G.sys);
+  return realmPanel(s);
+}
+function realmPanel(s: State): string {
+  const r = me(s), d = direct(s, r.id).length, g = grip(s, r);
+  const rivals = Object.values(s.realms).filter(x => x.alive && !x.reaver).sort((a, b) => realmPower(s, b.id) - realmPower(s, a.id));
+  const top = Math.max(1, ...rivals.map(x => realmPower(s, x.id)));
+  return `<h2>${esc(r.name)}</h2>
+  <div class="kv"${tip('Systems you run yourself, out of what your ruler can manage. Stewardship and a Chancery raise it.')}><span>Ruled directly</span><b class="${d > g ? 'bad' : ''}">${d} of ${g}</b></div>
+  <div class="kv"><span>Lords</span><b>${Object.keys(r.lords).length}</b></div>
+  <div class="kv"${tip('Rises with losses. Tired realms fold sooner, and lords start to grumble.')}><span>War weariness</span><b>${n0(r.weary)}</b></div>
+  <h3>Who is strong</h3>${rivals.map(x => `<div class="item" data-act="realm" data-a="${x.id}"><div class="grow"><b>${realmDot(x)}</b>${meter(realmPower(s, x.id), top, 'neutral')}</div><small class="num">${held(s, x.id).length} sys</small></div>`).join('')}
+  <h3>Map</h3><div class="soft">${(['food', 'ore', 'fuel', 'trade'] as const).map(k => `<span class="dot" style="--c:${GOOD_COLOR[k]}"></span>${KIND[k]}<br>`).join('')}Moving dots are haulers. Right click sends the selected fleet.</div>`;
+}
+function sysPanel(s: State, id: number): string {
+  const y = s.systems[id], r = me(s), o = s.realms[y.owner], mine = y.owner === s.player, c = s.chars[y.lord];
+  const far = jumps(s, r.seat, id), seat = o && !o.reaver && o.seat === id;
+  const here = s.fleets.filter(f => f.sys === id && !f.path.length && shipCount(f) >= 1);
+  const wc = worksCost(y.works), kind = `${KIND[y.kind]}, ${['', 'poor', 'fair', 'rich', 'very rich', 'very rich'][Math.min(5, y.rich)]}`;
+  let h = `<div class="head"><div class="grow"><h2>${y.name}</h2><small>${kind}</small></div></div>
+  <div class="kv"><span>Held by</span><span>${o ? (o.reaver ? realmDot(o) : `<a style="cursor:pointer" data-act="realm" data-a="${o.id}">${realmDot(o)}</a>`) : 'Nobody'}</span></div>
+  ${c ? `<div class="kv"><span>Lord</span>${link(s, c)}</div>` : ''}
+  <div class="kv"><span>Yields</span><b>${yieldOf(s, y).toFixed(1)} ${GIVES[y.kind]}/day</b></div>
+  <div class="kv"><span>From your seat</span><b>${far === 0 ? 'your home' : `${far} jump${far > 1 ? 's' : ''}, ${far * JUMP} days`}</b></div>`;
+  if (y.occ) h += `<div class="kv"><span>Occupied by</span>${realmDot(s.realms[y.occ])}</div>`;
+  if (y.siege > 0) h += `<div class="kv"><span>${y.owner ? 'Siege' : 'Claiming'}</span><b>${n0(y.siege)} of ${siegeDays(s, id)} days</b></div>${meter(y.siege, siegeDays(s, id), 'low')}`;
+  if (mine) {
+    if (!seat && !y.lord) {
+      const need = (yieldOf(s, y) * 2 * JUMP * far) / LOAD;
+      h += `<div class="kv"${tip('Haulers collect this. When the pile is full, the rest is lost.')}><span>Waiting for haulers</span><b class="${y.pile > PILE_CAP - 5 ? 'bad' : ''}">${n0(y.pile)} of ${PILE_CAP}</b></div>
+      <div class="kv"${tip('A round trip takes a hauler twelve days per jump.')}><span>Keeps busy</span><b>${need.toFixed(1)} haulers</b></div>`;
+    }
+    if (y.depot >= 0) h += `<div class="kv"${tip('Fleets here and next door draw from it. Haulers fill it.')}><span>Depot</span><b>${n0(y.depot)} of ${DEPOT_CAP}</b></div>${meter(y.depot, DEPOT_CAP)}`;
+    h += `<h3>Build here</h3>
+    <div class="buy"><div>Works ${y.works}/${WORKS.max}<small>+40% yield</small></div>${btn(`${Math.round(wc.alloy)} alloy, ${Math.round(wc.credits)} cr`, 'works', id, { off: y.works >= WORKS.max ? 'Fully built' : lacks(r, { alloy: Math.round(wc.alloy), credits: Math.round(wc.credits) }) })}</div>
+    ${seat ? '' : `<div class="buy"><div>Depot<small>Feeds fleets here and next door</small></div>${btn(y.depot >= 0 ? 'Built' : `${DEPOT.alloy} alloy, ${DEPOT.credits} cr`, 'depot', id, { off: y.depot >= 0 ? 'Built' : lacks(r, DEPOT) })}</div>`}
+    <div class="buy"><div>Bastion ${y.bastion}/${BASTION.max}<small>+6 siege days, defenders +8%</small></div>${btn(`${BASTION.alloy} alloy, ${BASTION.credits} cr`, 'bastion', id, { off: y.bastion >= BASTION.max ? 'Fully built' : lacks(r, BASTION) })}</div>`;
+    if (!seat) h += `<div class="row wrap">${y.lord ? btn('Take it back', 'revoke', id, { cls: 'danger', tip: 'The lord will not forget, and the others will notice.' }) : btn('Grant to a lord', 'grantTo', id, { tip: 'No haulers needed, pays tax, raises guard ships. A lord has a mind of their own.' })}</div>`;
+    if (seat) h += `<div class="row wrap">${btn('Go aboard', 'screen', 'station', { cls: 'primary' })}</div>`;
+  } else if (!o) h += '<p class="soft wrap">Unclaimed. Park a fleet here for 6 days to take it.</p>';
+  else if (o.reaver) h += '<p class="soft wrap">Reavers raid haulers that pass. Beat them, then stay 6 days to claim the system.</p>';
+  if (here.length) h += `<h3>Fleets here</h3>${here.map(f => (f.realm === s.player ? fleetRow(s, f) : `<div class="item" data-act="fleet" data-a="${f.id}"><div class="grow"><b>${realmDot(s.realms[f.realm], f.name)}</b><small>${Math.round(shipCount(f))} ships${s.chars[f.cmd] ? `, ${esc(fullName(s, s.chars[f.cmd]))}` : ''}</small></div><b class="num">${n0(points(f.ships))}</b></div>`)).join('')}`;
+  return h;
+}
+function fleetPanel(s: State, f: Fleet): string {
+  const r = s.realms[f.realm], c = s.chars[f.cmd], mine = f.realm === s.player, home = mine ? me(s).seat : r.seat;
+  const rows = f.wings.map((w, k) => (w ? `<div class="kv"${tip(`${CLS_USE[k]}<br>${wingTip(k)} per wing`)}><span>${CLS_NAME[k]} ${w > 1 ? `x${w}` : ''}</span><span class="num">${n0(f.ships[k])} ${mine && !f.levy && wingCount(f) > 1 && !f.rout ? btn('detach', 'detach', f.id, { b: k, cls: 'mini', tip: 'Move one wing into a new fleet' }) : ''}</span></div>` : '')).join('');
+  let h = `<div class="head">${c ? `<span data-act="who" data-a="${c.id}" style="cursor:pointer">${charFace(s, c, 52)}</span>` : ''}<div class="grow"><h2>${esc(f.name)}</h2><small>${c ? `${esc(fullName(s, c))}, command ${c.skills.command}` : 'No commander'}</small></div></div>
+  <div class="kv"${tip('Ships, times supply, times the commander.')}><span>Strength</span><b>${n0(fleetPower(s, f))}</b></div>`;
+  if (!mine) return `${h}<div class="kv"><span>Serves</span>${realmDot(r)}</div>${rows}`;
+  const eats = appetite(s, f), away = wingCount(f) * 0.08, dep = depotFor(s, f), other = s.fleets.filter(o => o !== f && o.realm === f.realm && o.sys === f.sys && !o.path.length && !f.path.length && !o.levy && !f.levy);
+  h += `<div class="kv"${tip('Food and fuel aboard. Below a third the fleet fights worse, down to half strength. Empty, it loses ships.')}><span>Supply</span><b>${n0(f.supply)} of ${supplyCap(f)}, ${Math.floor(f.supply / Math.max(0.01, eats))} days</b></div>${meter(supplyFrac(f) * 100)}
+  <small>${atHome(s, f) ? `On home ground. Abroad it would last ${Math.floor(f.supply / away)} days.` : 'Away from home: eating nearly three times as much.'}${dep ? ` Drawing on the depot at ${dep.name}.` : ''}</small>
+  <h3>Wings</h3>${rows}
+  <div class="row wrap">${btn('Commander', 'pickCmd', f.id, { off: f.levy ? 'Led by the lord who raised it' : '' })}${btn('Go home', 'home', f.id, { off: f.rout ? 'Falling back' : f.sys === home && !f.path.length ? 'Already home' : '' })}${f.path.length && !f.rout ? btn('Stop', 'halt', f.id) : ''}
+  ${btn('Split in half', 'half', f.id, { off: wingCount(f) < 2 || f.levy || f.rout ? 'Cannot be split' : '' })}${other.map(o => btn(`Join ${esc(o.name)}`, 'merge', f.id, { b: o.id })).join('')}
+  ${btn(f.auto ? 'Take command back' : 'Let them decide', 'auto', f.id, { cls: f.auto ? 'on' : '', tip: 'The commander moves on their own: defends in peace, attacks in war.' })}${f.levy ? btn('Send them home', 'disband', f.id) : ''}</div>`;
+  if (f.rout) h += '<p class="warn wrap">Falling back. It takes orders again when it arrives.</p>';
+  else if (!f.path.length) h += '<p class="soft wrap">Right click a system to send it there.</p>';
+  return h;
+}
+
+/** Tooltip for a system while a fleet is selected: can it get there, and eat there? */
+export function hoverTip(s: State, id: number, path: number[] | null): string {
+  const y = s.systems[id], o = s.realms[y.owner], f = s.fleets.find(x => x.id === G.fleet);
+  let h = `<b>${y.name}</b><br>${KIND[y.kind]}${o ? `, ${esc(o.name)}` : ', unclaimed'}`;
+  const foes = s.fleets.filter(x => x.sys === id && !x.path.length && x.realm !== s.player && hostile(s, x.realm, s.player));
+  if (foes.length) h += `<br><span class="bad">Enemy strength ${n0(foes.reduce((n, x) => n + fleetPower(s, x), 0))}</span>`;
+  if (f && f.realm === s.player && path?.length) {
+    const days = path.length * JUMP, eat = wingCount(f) * 0.08 * 1.3 * days, left = f.supply - eat;
+    const dep = [id, ...near(s, id)].some(q => s.systems[q].depot > 0 && s.systems[q].owner === s.player);
+    h += `<br>${days} days for ${esc(f.name)} (${n0(fleetPower(s, f))})<br><span class="${left / supplyCap(f) < 0.33 && !dep ? 'warn' : 'soft'}">Supply on arrival: about ${n0(Math.max(0, (100 * left) / supplyCap(f)))}%${dep ? ', depot in reach' : ''}</span>`;
+  }
+  return h;
+}
+
+// ---- Station ------------------------------------------------------------------------------
+
+export function stationLeft(s: State): string {
+  const r = me(s), tab = (id: string, n: string) => btn(n, 'tab', id, { cls: G.tab === id ? 'on' : '' });
+  let h = `<div class="row" style="margin-bottom:10px">${tab('rooms', 'Rooms')}${tab('ships', 'Ships')}${tab('people', 'People')}</div>`;
+  if (G.tab === 'rooms') {
+    h += Object.entries(MODS).filter(([k]) => k !== 'hall').map(([k, d]) => {
+      const no = lacks(r, d);
+      return `<div class="build ${G.mod === -1 && placing.kind === k ? 'on' : ''} ${no ? 'off' : ''}" data-act="place" data-a="${k}"${tip(`${d.blurb}<br><span class="soft">${d.w}x${d.h}, ${d.days} days${d.jobs ? `, ${d.jobs} jobs` : ''}${d.power > 0 ? `, uses ${d.power} power` : ''}</span>${no ? `<br><span class="bad">${no}</span>` : ''}`)}><span class="sw" style="--c:${d.color}"></span><div>${d.name}</div><small class="num">${d.alloy} al ${d.credits} cr</small></div>`;
+    }).join('');
+  } else if (G.tab === 'ships') {
+    const o = output(s), block = haulerBlock(s);
+    h += `<div class="buy"><div>Hauler<small>${r.haulers} owned, ${berths(s)} berths</small></div>${btn(`${HAULER.alloy} al ${HAULER.credits} cr`, 'hauler', '', { off: block })}</div><h3>Wings</h3>
+    ${CLS_NAME.map((n, c) => { if (!c) return ''; const no = wingBlock(s, r, c); return `<div class="buy"${tip(`${CLS_USE[c]}<br><span class="soft">${wingTip(c)}</span>${no ? `<br><span class="bad">${no}</span>` : ''}`)}><div>${n}<small>${Math.ceil(buildDays(c) / Math.max(0.1, o.yard))} days</small></div>${btn(`${alloyCost(c)} al ${creditCost(c)} cr`, 'wing', c, { off: no ? ' ' : '' })}</div>`; }).join('')}
+    <h3>In the yard</h3>${r.queue.map((q, i) => `<div class="kv"><span>${CLS_NAME[q.cls]}</span><span class="num">${i ? 'waiting' : `${Math.ceil(q.work / Math.max(0.1, o.yard))} days`}</span></div>${i ? '' : meter(buildDays(q.cls) - q.work, buildDays(q.cls), 'neutral')}`).join('') || '<small>Nothing. New wings join the fleet at home, led by one of your people.</small>'}`;
+  } else {
+    const all = s.station.people.slice().sort((a, b) => (a.fleet ? 1 : 0) - (b.fleet ? 1 : 0) || a.mood - b.mood);
+    h += all.map(p => `<div class="item ${G.res === p.id ? 'on' : ''}" data-act="res" data-a="${p.id}">${resFace(s, p, 34)}<div class="grow"><b>${esc(p.name)}</b><small>${jobText(s, p.id)}</small>${p.fleet ? '' : meter(p.mood)}</div></div>`).join('');
+  }
+  return h;
+}
+export const placing = { kind: '' };
+function jobText(s: State, id: number): string {
+  const p = s.station.people.find(q => q.id === id)!;
+  if (p.fleet) { const f = s.fleets.find(x => x.id === p.fleet); return `Leads a ${CLS_NAME[p.cls].toLowerCase()} wing, ${f?.name ?? ''}`; }
+  const m = s.station.mods.find(q => q.id === p.job);
+  return `${m ? MODS[m.kind].name : 'No job'}${p.pinned ? ', by your order' : ''}`;
+}
+export function stationRight(s: State): string {
+  const p = s.station.people.find(q => q.id === G.res);
+  if (p) {
+    const t = thoughts(s, p), goal = moodTarget(s, p);
+    const jobs = s.station.mods.filter(m => ready(s, m) && MODS[m.kind].jobs);
+    return `<div class="head">${resFace(s, p, 72)}<div class="grow"><h2>${esc(p.name)}</h2><small>${Math.floor((s.day - p.born) / YEAR)}, a knack for ${p.knack}<br>${jobText(s, p.id)}</small></div></div>
+    <div class="kv"><span>Mood</span><b>${n0(p.mood)}${p.fleet ? '' : ` <small>heading to ${n0(goal)}</small>`}</b></div>${meter(p.mood)}
+    ${p.fleet ? '<p class="soft wrap">Out with the fleet. If their wing is lost, so are they.</p>' : `<h3>On their mind</h3>${whyList(t)}<h3>Work</h3><div class="row">${btn('Let them choose', 'pin', p.id, { b: 0, cls: `mini ${p.pinned ? '' : 'on'}` })}${jobs.map(m => btn(`${MODS[m.kind].name} ${workers(s, m.id)}/${MODS[m.kind].jobs}`, 'pin', p.id, { b: m.id, cls: `mini ${p.pinned && p.job === m.id ? 'on' : ''}`, off: p.job !== m.id && s.station.people.filter(q => q.job === m.id && q.pinned).length >= MODS[m.kind].jobs ? 'Full' : '', tip: MODS[m.kind].knack === p.knack ? 'Works half again as fast here' : '' })).join('')}</div>`}`;
+  }
+  const m = s.station.mods.find(q => q.id === G.mod);
+  if (m) {
+    const d = MODS[m.kind], crew = s.station.people.filter(q => q.job === m.id && !q.fleet);
+    return `<h2>${d.name}</h2><p class="soft">${d.blurb}</p>
+    ${ready(s, m) ? '' : `<p class="warn wrap">${Math.ceil(m.done - s.day)} days until it opens.</p>`}
+    ${d.power ? `<div class="kv"><span>Power</span><b>${d.power > 0 ? `uses ${d.power}` : `makes up to ${-d.power}`}</b></div>` : ''}${d.jobs ? `<div class="kv"><span>Workers</span><b>${crew.length} of ${d.jobs}</b></div>` : ''}
+    ${crew.map(q => `<div class="item" data-act="res" data-a="${q.id}">${resFace(s, q, 32)}<div class="grow"><b>${esc(q.name)}</b><small>${q.knack === d.knack ? 'good at this' : `better at ${q.knack}`}</small></div></div>`).join('')}
+    ${m.kind === 'hall' ? '' : `<div class="row wrap">${ready(s, m) ? btn(m.on ? 'Switch off' : 'Switch on', 'toggle', m.id) : ''}${btn('Tear down', 'scrap', m.id, { cls: 'danger', tip: 'Half the alloy back' })}</div>`}`;
+  }
+  const o = output(s), w = power(s), av = mood(s), melt = Math.min(o.melt, 99);
+  const line = (k: string, v: string, t = '', cls = '') => `<div class="kv"${tip(t)}><span>${k}</span><b class="${cls}">${v}</b></div>`;
+  return `<h2>${s.systems[me(s).seat].name} Station</h2>
+  ${line('People aboard', `${aboard(s).length}, beds for ${beds(s)}`, 'People come when there are free beds and the mood is decent.', aboard(s).length > beds(s) ? 'bad' : '')}
+  ${line('Mood', n0(av), 'Happy people work faster. Below 27 they strike.')}${meter(av)}
+  ${line('Power', `${w.used} of ${Math.round(w.made)}`, 'Short of power, everything slows.', w.used > w.made ? 'bad' : '')}
+  <h3>Every day</h3>${line('Food', signed(o.food - o.eat, 1), `Grown ${o.food.toFixed(1)}, eaten ${o.eat.toFixed(1)}. Haulers bring the rest.`, tone(o.food - o.eat))}
+  ${line('Ore smelted', `${melt.toFixed(1)} into ${(melt * 0.8).toFixed(1)} alloy`, 'If there is ore in store.')}${line('Fuel burned', o.burn.toFixed(1))}${line('Commons takings', `${o.credits.toFixed(1)} credits`)}${line('Yard speed', o.yard.toFixed(1), 'Shipyard work done per day')}
+  <h3>Free traders</h3>${(['food', 'ore', 'fuel', 'alloy'] as const).map(g => `<div class="kv"><span>${LOT} ${g}</span><span class="seg">${btn(`Buy ${Math.round(LOT * BUY[g])}`, 'trade', g, { b: 1, cls: 'mini', off: me(s).credits < LOT * BUY[g] ? 'Not enough credits' : '' })}${btn(`Sell ${Math.round(LOT * SELL[g])}`, 'trade', g, { b: 0, cls: 'mini', off: me(s)[g] < LOT ? `Needs ${LOT}` : '' })}</span></div>`).join('')}
+  <p class="soft wrap">Pick a room on the left and click where it goes. Click a person to see what they think.</p>`;
+}
+
+// ---- What the buttons do ---------------------------------------------------------------------
+
+const fl = (id: string) => G.s.fleets.find(f => f.id === Number(id));
+const tell = (no: string, ok = '') => (no ? toast(no, 'no') : ok && toast(ok));
+Object.assign(acts, {
+  screen: (a: string) => { go(a as typeof G.screen); placing.kind = ''; if (G.mod === -1) G.mod = 0; },
+  speed: (a: string) => { G.speed = Number(a); if (G.speed) G.last = G.speed; },
+  tab: (a: string) => { G.tab = a as typeof G.tab; placing.kind = ''; },
+  sys: (a: string) => { go('map'); G.sys = Number(a); G.fleet = 0; },
+  fleet: (a: string) => { go('map'); G.fleet = Number(a); G.sys = -1; },
+  works: (a: string) => tell(buyWorks(G.s, Number(a))),
+  depot: (a: string) => tell(buyDepot(G.s, Number(a)), 'Depot built. Haulers will start filling it.'),
+  bastion: (a: string) => tell(buyBastion(G.s, Number(a))),
+  trade: (a: string, b: string) => tell(trade(G.s, me(G.s), a as Ware, b === '1')),
+  hauler: () => tell(buyHauler(G.s)),
+  wing: (a: string) => tell(queueWing(G.s, me(G.s), Number(a))),
+  place: (a: string) => { placing.kind = placing.kind === a ? '' : a; G.mod = placing.kind ? -1 : 0; G.res = 0; },
+  res: (a: string) => { G.res = Number(a); G.mod = 0; placing.kind = ''; },
+  toggle: (a: string) => { const m = G.s.station.mods.find(q => q.id === Number(a)); if (m) { m.on = !m.on; assign(G.s); } },
+  scrap: (a: string) => { tell(scrapModule(G.s, Number(a))); assign(G.s); G.mod = 0; },
+  pin: (a: string, b: string) => { const p = G.s.station.people.find(q => q.id === Number(a)); if (p) { p.pinned = b !== '0'; p.job = Number(b); assign(G.s); } },
+  home: (a: string) => { const f = fl(a); if (f) orderFleet(G.s, f, me(G.s).seat); },
+  halt: (a: string) => { const f = fl(a); if (f) f.path = f.t > 0 ? f.path.slice(0, 1) : []; },
+  half: (a: string) => {
+    const f = fl(a); if (!f) return;
+    let flip = 0;
+    const take = f.wings.map(w => { const h = w % 2 ? (w + (flip++ % 2 ? 1 : -1)) / 2 : w / 2; return h; });
+    if (!take.some(Boolean)) take[f.wings.findIndex(w => w > 0)] = 1;
+    const g = split(G.s, f, take); if (g) toast(`${g.name} forms.`);
+  },
+  detach: (a: string, b: string) => {
+    const f = fl(a); if (!f) return;
+    const g = split(G.s, f, f.wings.map((_, c) => (c === Number(b) ? 1 : 0))); if (g) toast(`${g.name} forms.`);
+  },
+  merge: (a: string, b: string) => { const f = fl(a), o = fl(b); if (f && o) joinFleets(G.s, f, o); },
+  auto: (a: string) => { const f = fl(a); if (f) f.auto = !f.auto; },
+  disband: (a: string) => { const f = fl(a); if (f) { disband(G.s, f); G.fleet = 0; } },
+  pickCmd: (a: string) => open(() => {
+    const s = G.s, f = fl(a);
+    if (!f) return '';
+    const list = Object.values(s.chars).filter(c => !c.died && c.realm === s.player && !c.heldBy && s.day - c.born >= 16 * YEAR && !me(s).lords[c.id]).sort((x, y) => y.skills.command - x.skills.command);
+    return `<h2>Who leads ${esc(f.name)}?</h2><div class="list">${list.map(c => {
+      const at = s.fleets.find(x => x.cmd === c.id);
+      return `<div class="item ${f.cmd === c.id ? 'on' : ''}" data-act="setCmd" data-a="${f.id}" data-b="${c.id}">${charFace(s, c, 44)}<div class="grow"><b>${esc(fullName(s, c))}${c.id === me(s).ruler ? ' (you)' : ''}</b><small>${c.traits.join(', ')}${at && at !== f ? ` · leads ${esc(at.name)}` : ''}${c.wins ? ` · ${c.wins} won` : ''}</small></div><b>${c.skills.command}</b></div>`;
+    }).join('')}</div><p>A commander can be killed or captured. If you lead in person, so can you.</p>`;
+  }),
+  setCmd: (a: string, b: string) => { const f = fl(a); if (f) command(G.s, f, Number(b)); close(); },
+  grantTo: (a: string) => open(() => {
+    const s = G.s, y = s.systems[Number(a)], r = me(s), boss = ruler(s, r);
+    return `<h2>Who should hold ${y.name}?</h2><p>They keep it running without your haulers, pay you tax, and raise their own ships. Strong unhappy lords break away.</p><div class="list">${lordCandidates(s, r).slice(0, 9).map(c =>
+      `<div class="item" data-act="grant" data-a="${y.id}" data-b="${c.id}">${charFace(s, c, 44)}<div class="grow"><b>${esc(fullName(s, c))}</b><small>${c.traits.join(', ')}${c.dyn === r.dyn ? ' · family' : ''}${r.lords[c.id] ? ' · already a lord' : ''}</small></div><small>Stewardship ${c.skills.steward}</small></div>`).join('') || `<small>Nobody free. Family members of age and captains without a fleet can hold land. ${esc(boss.name)} could marry someone off or take a captain from a fleet.</small>`}</div>`;
+  }),
+  grant: (a: string, b: string) => { grant(G.s, me(G.s), Number(a), Number(b)); close(); toast(`${fullName(G.s, G.s.chars[Number(b)])} becomes lord of ${G.s.systems[Number(a)].name}.`); },
+  revoke: (a: string) => {
+    const s = G.s, y = s.systems[Number(a)], c = s.chars[y.lord];
+    if (c) open(() => `<h2>Take ${y.name} from ${esc(c.name)}?</h2><div class="faces wrap">${fig(s, c)}</div><p>${esc(c.name)} will hold it against you for years (-40), and your other lords will like you less.</p><div class="row end">${btn('Keep things as they are', 'close')}${btn('Take it back', 'revokeYes', a, { cls: 'danger' })}</div>`, 'small');
+  },
+  revokeYes: (a: string) => { revoke(G.s, me(G.s), Number(a)); close(); },
+});
+/** Called by the station canvas when the player clicks a spot with a room in hand. */
+export function placeAt(s: State, x: number, y: number): void {
+  const no = buyModule(s, placing.kind, x, y);
+  if (no) { toast(no, 'no'); return; }
+  toast(`${MODS[placing.kind].name} started, ${MODS[placing.kind].days} days.`);
+  if (lacks(me(s), MODS[placing.kind])) { placing.kind = ''; G.mod = 0; }
+}
+export const lordLine = (s: State, id: number) => { const l = me(s).lords[id]; return `${n0(l.guard)} of ${n0(guardCap(s, id))}`; };
