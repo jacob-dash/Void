@@ -1,13 +1,13 @@
 // The galaxy: systems, lanes, starting houses, and new sectors behind far gates.
 
 import {
-  YEAR, chance, fullName, int, log, near, pick, rnd, wingCount, WING_COST, WING_SIZE,
-  type Char, type Dyn, type Fleet, type Good, type Motive, type Realm, type State, type Sys,
+  OPPOSITE, YEAR, POSTS, chance, fullName, int, jumps, log, near, pick, rnd, wingCount, WING_COST, WING_SIZE,
+  type Char, type Dyn, type Fleet, type Good, type Motive, type Post, type Realm, type Skill, type State, type Sys,
 } from './core.ts';
 import { birth, makeChar, marry, newDyn, newMinorDyn, remember } from './people.ts';
 import { assign, startStation } from './station.ts';
 
-const NAMES = 'Kessar Tyndal Orrery Halcyon Brask Vantor Ninefold Selene Marrow Corvane Lumen Ashfall Perdita Quorn Sable Tethys Ulmar Vigil Wending Xanthe Yonder Zephon Arden Belisar Cinder Dunmark Eddra Fathom Gallow Harrow Inkwell Jossa Kiln Lantern Mirefall Novgard Oxide Paragon Rime Sorrow Threnody Umber Verge Wick Anvil Barrow Caldera Drift Ember Foundry Glasswater Hollow Icarus Juniper Keel Longwake Meridian Nacre Obol Pallas Quill Ransom Salter Tarnish Undertow Vesper Whitlock'.split(' ');
+const NAMES = 'Kessar Tyndal Orrery Halcyon Brask Vantor Ninefold Selene Marrow Corvane Lumen Ashfall Perdita Quorn Sable Tethys Ulmar Vigil Wending Xanthe Yonder Zephon Arden Belisar Cinder Dunmark Eddra Fathom Gallow Harrow Inkwell Jossa Kiln Lantern Mirefall Novgard Oxide Paragon Rime Sorrow Threnody Umber Verge Wick Anvil Barrow Caldera Drift Ember Foundry Glasswater Hollow Icarus Juniper Keel Longwake Meridian Nacre Obol Pallas Quill Ransom Salter Tarnish Undertow Vesper Whitlock Aldermere Ashkelon Bastow Bellwether Bitterroot Blackmere Bramble Brightwater Cairn Calloway Candle Carrion Cassiter Chalice Cobalt Coldharbour Copperline Crane Crosswind Dawnmere Deepwell Dovetail Dray Dustfall Eastreach Elmsgate Everdark Farrier Fennick Flint Frostbourne Gatewick Gilt Gloam Greywater Halberd Hearth Heron Highmark Hobb Hourglass Ironmonger Isolde Ivory Jackdaw Jasper Karst Kestrel Kingsway Knell Larkspur Lodestar Lowmoor Magpie Mallory Marl Mistral Mothlight Nettle Nightjar Northing Oakum Onyx Orchard Osprey Ossuary Palisade Paxton Pewter Pinnacle Plover Quarry Quicksilver Rampart Raven Redoubt Reliquary Rook Rosette Rust Saltmarsh Sanctum Scrimshaw Sedge Shale Sickle Silt Slate Solace Spindle Starling Stonecrop Sundial Tallow Tarn Temperance Thistle Thornwell Tidewater Tinder Torchlight Trellis Turnstone Underhill Vantage Vellum Verdigris Wainwright Warden Waypoint Wether Whisper Windrow Winterhold Wolfram Woodbine Wraith Yarrow Yew Zenith Acre Alcove Amberley Antler Barque Bellows Birch Bracken Brine Burrow Cantle Chime Cloister Corrie Damson Dirge Drystone Dunlin Fallow Fetlock Fjord Gannet Garnet Grist Hallow Hawthorn Hemlock Husk Isthmus Kettle Lacuna Lichen Linden Loom Maelstrom Mortar Moss Myrtle Orison Parapet Peat Petrel Pyre Rowan Sallow Scree Sextant Shoal Skein Sorrel Spar Tempest Thole Tor Umbra Vane Wherry Yoke'.split(' ');
 const ORD = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
 
 /** Fleet recipes by house style: class weights. */
@@ -41,7 +41,7 @@ export function buildWings(doctrine: string, pts: number): number[] {
 export function makeFleet(s: State, realm: number, sys: number, wings: number[], o: Partial<Fleet> = {}): Fleet {
   const f: Fleet = {
     id: s.next++, realm, name: '', cmd: 0, sys, path: [], t: 0,
-    ships: wings.map((n, c) => n * WING_SIZE[c]), wings: wings.slice(), supply: 0, rout: false, levy: 0, auto: false, ...o,
+    ships: wings.map((n, c) => n * WING_SIZE[c]), wings: wings.slice(), supply: 0, rout: false, levy: 0, auto: false, post: -1, worn: 0, until: 0, ...o,
   };
   if (!f.name) {
     const used = new Set(s.fleets.filter(x => x.realm === realm).map(x => x.name));
@@ -57,7 +57,7 @@ export function makeRealm(s: State, dyn: Dyn, o: Partial<Realm> = {}): Realm {
     id: s.next++, dyn: dyn.id, name: `House ${dyn.name}`, color: dyn.color || '#9aa2ad', ruler: 0, heir: 0, seat: -1,
     food: 60, ore: 40, fuel: 60, alloy: 60, credits: 160, haulers: 4, renown: 20, weary: 0, lords: {}, queue: [],
     doctrine: pick(s, Object.keys(DOCTRINE)), alive: true, reaver: false, tributeTo: 0, tributeUntil: 0, from: 0,
-    lastWar: -9999, born: s.day, reign: s.day, ...o,
+    lastWar: -9999, born: s.day, reign: s.day, council: { marshal: 0, steward: 0, envoy: 0, spy: 0 }, peak: 0, ...o,
   };
   s.realms[r.id] = r;
   return r;
@@ -91,9 +91,10 @@ function addSystems(s: State, n: number, cx: number, cy: number, radius: number,
   const out: Sys[] = [];
   const kinds: Good[] = [];
   while (kinds.length < n) kinds.push('food', 'ore', 'fuel', 'ore', 'trade');
-  let gap = 120;
-  for (let tries = 0; out.length < n; tries++) {
-    if (tries % 60 === 59) gap *= 0.92;
+  let gap = 120, tries = 0;
+  while (out.length < n) {
+    // Pack loosely, and squeeze only when nothing fits.
+    if (++tries % 80 === 79) gap *= 0.97;
     const a = rnd(s) * Math.PI * 2, r = Math.sqrt(rnd(s)) * radius;
     const x = cx + Math.cos(a) * r * 1.35, y = cy + Math.sin(a) * r * 0.95;
     if (s.systems.some(o => Math.hypot(o.x - x, o.y - y) < gap)) continue;
@@ -151,21 +152,31 @@ function settle(s: State, r: Realm, seat: Sys, extra: number, sector: number): v
   }
 }
 
-export interface NewGame { seed: number; house?: string; color?: string; autopilot?: boolean }
+export const SIZES = {
+  small: { name: 'Small', systems: 80, houses: 12 },
+  large: { name: 'Large', systems: 150, houses: 20 },
+  vast: { name: 'Vast', systems: 240, houses: 30 },
+  huge: { name: 'Huge', systems: 400, houses: 46 },
+} as const;
+export type Size = keyof typeof SIZES;
+export interface NewGame { seed: number; house?: string; color?: string; autopilot?: boolean; size?: Size }
 
 export function newState(o: NewGame): State {
+  const z = SIZES[o.size ?? 'large'];
   const s: State = {
-    v: 1, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
+    v: 2, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
     fleets: [], convoys: [], wars: [], pacts: [], league: null, station: { mods: [], people: [], nextArrival: 0, rates: {}, strike: 0 },
-    events: [], log: [], battle: null, sectors: 1, lastStory: 0, told: {}, autopilot: !!o.autopilot, goals: {},
+    events: [], log: [], battle: null, sectors: 1, houses: z.houses, lastStory: 0, told: {}, autopilot: !!o.autopilot, goals: {},
   };
-  addSystems(s, 22, 0, 0, 430, 0);
+  const wide = 92 * Math.sqrt(z.systems);
+  addSystems(s, z.systems, 0, 0, wide, 0);
   linkUp(s, s.systems);
 
-  // Seats: the player near the middle, everyone else as far apart as possible.
-  const seats: Sys[] = [s.systems.filter(y => near(s, y.id).length >= 3).sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[1] ?? s.systems[0]];
+  // Seats: the player off centre but well inside, everyone else as far apart as possible.
+  const off = (y: Sys) => Math.abs(Math.hypot(y.x, y.y) - wide * 0.45);
+  const seats: Sys[] = [s.systems.filter(y => near(s, y.id).length >= 3).sort((a, b) => off(a) - off(b))[0] ?? s.systems[0]];
   const gapTo = (y: Sys) => Math.min(...seats.map(q => Math.hypot(q.x - y.x, q.y - y.y)));
-  while (seats.length < 6) {
+  while (seats.length < z.houses) {
     const c = s.systems.filter(y => !seats.includes(y) && near(s, y.id).length >= 2 && !seats.some(q => near(s, q.id).includes(y.id)));
     const pool = c.length ? c : s.systems.filter(y => !seats.includes(y));
     seats.push(pool.sort((a, b) => gapTo(b) - gapTo(a))[0]);
@@ -175,7 +186,7 @@ export function newState(o: NewGame): State {
   const pd = s.dyns[newDyn(s, o.color ?? '#d97757', o.house?.trim() || 'Aurelin')];
   const p = makeRealm(s, pd, { haulers: 4, alloy: 130, credits: 240, food: 90, fuel: 90, ore: 60, renown: 30, doctrine: 'balanced' });
   s.player = p.id;
-  settle(s, p, seats[0], 2, 0);
+  settle(s, p, seats[0], 5, 0);
   // Something to smelt and something to eat, close to home.
   s.systems[p.seat].kind = 'fuel';
   const mine = s.systems.filter(y => y.owner === p.id && y.id !== p.seat);
@@ -184,17 +195,23 @@ export function newState(o: NewGame): State {
 
   const boss = makeFamily(s, p, undefined, 31);
   startStation(s);
+  startCourt(s, p);
 
   // The grudge and the match both live close by, so the story starts early.
   const motives: Motive[] = ['vengeance', 'legacy', pick(s, ['wealth', 'glory'] as const), 'crown', 'safety'];
   const dist = (y: Sys) => Math.hypot(y.x - seats[0].x, y.y - seats[0].y);
+  // The nearest five are written for the player. Beyond them the houses come in every size.
   seats.slice(1).sort((a, b) => dist(a) - dist(b)).forEach((seat, i) => {
+    motives[i] ??= pick(s, ['vengeance', 'wealth', 'glory', 'safety', 'legacy', 'crown'] as const);
+    const land = i < 5 ? [2, 3, 4, 5, 3][i] : int(s, 2, 8);
     const d = s.dyns[newDyn(s)];
     const r = makeRealm(s, d);
-    settle(s, r, seat, i === 3 ? 2 : 1, 0);
+    settle(s, r, seat, land, 0);
     const b = makeFamily(s, r, motives[i]);
-    makeFleet(s, r.id, seat.id, buildWings(r.doctrine, i === 3 ? 1150 : i === 0 ? 780 : 900)).cmd = bestCommander(s, r)?.id ?? 0;
-    if (motives[i] === 'vengeance') {
+    const pts = 620 + 170 * land, own = s.systems.filter(y => y.owner === r.id);
+    makeFleet(s, r.id, seat.id, buildWings(r.doctrine, land > 3 ? pts * 0.6 : pts)).cmd = bestCommander(s, r)?.id ?? 0;
+    if (land > 3) makeFleet(s, r.id, own[own.length - 1].id, buildWings(r.doctrine, pts * 0.4)).cmd = bestCommander(s, r)?.id ?? 0;
+    if (i === 0) {
       const late = s.chars[boss.father];
       late.cause = `died of wounds from ${s.systems[seat.id].name}, fighting House ${d.name}`;
       const lost = makeChar(s, { dyn: d.id, realm: r.id, years: 44, father: b.father, mother: b.mother });
@@ -203,7 +220,7 @@ export function newState(o: NewGame): State {
       s.told.nemesis = r.id;
       log(s, 'world', `${fullName(s, b)} has not forgotten ${lost.name}, who died fighting your father.`, true);
     }
-    if (motives[i] === 'legacy') {
+    if (i === 1) {
       remember(s, b, boss, 14, 'Knew your father as an honest host');
       // Make sure there is somebody to marry.
       const mySingle = Object.values(s.chars).find(c => c.realm === p.id && c.dyn === p.dyn && !c.spouse && !c.died && s.day - c.born > 16 * YEAR);
@@ -213,10 +230,15 @@ export function newState(o: NewGame): State {
     }
   });
 
+  // Two fleets from day one: one to move, one already standing where the grudge lives.
   const pf = makeFleet(s, p.id, p.seat, [0, 2, 2, 2, 1, 0, 0, 0, 1, 0], { name: 'Home Fleet' });
   pf.cmd = bestCommander(s, p)?.id ?? 0;
+  const foe = s.realms[s.told.nemesis];
+  const edge = s.systems.filter(y => y.owner === p.id && y.id !== p.seat).sort((a, b) => jumps(s, a.id, foe.seat) - jumps(s, b.id, foe.seat))[0] ?? s.systems[p.seat];
+  const watch = makeFleet(s, p.id, edge.id, [0, 1, 1, 1, 0, 0, 0, 0, 0, 0], { name: 'Border Watch', post: edge.id });
+  watch.cmd = bestCommander(s, p)?.id ?? 0;
   const crew = s.station.people.slice();
-  pf.wings.forEach((n, c) => { for (let k = 0; k < n; k++) { const q = crew.shift(); if (q) { q.fleet = pf.id; q.cls = c; } } });
+  for (const f of [pf, watch]) f.wings.forEach((n, c) => { for (let k = 0; k < n; k++) { const q = crew.shift(); if (q) { q.fleet = f.id; q.cls = c; } } });
   assign(s);
   s.lastStory = s.day - 8;
 
@@ -224,12 +246,46 @@ export function newState(o: NewGame): State {
   const empty = s.systems.filter(y => y.owner === 0).sort((a, b) => b.rich - a.rich);
   const ours = empty.filter(y => near(s, y.id).some(n => s.systems[n].owner === p.id));
   const close = ours.find(y => !near(s, y.id).some(n => s.systems[n].owner > 0 && s.systems[n].owner !== p.id)) ?? ours[0] ?? empty[0];
-  for (const y of [close, ...empty.filter(x => x !== close).slice(0, 2)]) if (y) {
-    makeFleet(s, reaver.id, y.id, y === close ? [0, 2, 1, 0, 0, 0, 0, 0, 0, 0] : buildWings('swarm', 420), { name: `${y.name} Reavers` });
+  for (const y of [close, ...empty.filter(x => x !== close).slice(0, Math.round(z.systems / 10))]) if (y) {
+    makeFleet(s, reaver.id, y.id, y === close ? [0, 2, 1, 0, 0, 0, 0, 0, 0, 0] : buildWings('swarm', int(s, 300, 700)), { name: `${y.name} Reavers` });
   }
   if (close) { s.told.nest = close.id; s.told.nestHold = s.autopilot ? 0 : s.day + 2 * YEAR; close.rich = Math.max(2, close.rich); }
   log(s, 'realm', `${fullName(s, boss)} takes the chair of House ${pd.name} at ${s.systems[p.seat].name}.`, true);
   return s;
+}
+
+/**
+ * The player's own court on day one: two lords with families who do not get on, and officers
+ * who could fill the council. Everything the Court screen is about exists from the start.
+ */
+function startCourt(s: State, p: Realm): void {
+  const boss = s.chars[p.ruler];
+  const lands = s.systems.filter(y => y.owner === p.id && y.id !== p.seat).slice(2).sort((a, b) => jumps(s, p.seat, b.id) - jumps(s, p.seat, a.id));
+  const house = (years: number, traits: Char['traits']): Char => {
+    const c = makeChar(s, { dyn: newMinorDyn(s), realm: p.id, years, traits });
+    const w = makeChar(s, { dyn: newMinorDyn(s), realm: p.id, fem: !c.fem, years: years - int(s, 1, 5) });
+    marry(s, c, w);
+    const [mo, fa] = c.fem ? [c, w] : [w, c];
+    for (let i = 0; i < 2; i++) { const k = birth(s, mo, fa, s.day - (years - 21 - i * 3) * YEAR); if (s.day - k.born >= 16 * YEAR) k.traits = [c.traits[i], w.traits[i]]; }
+    return c;
+  };
+  const [a, b] = [house(47, ['proud', 'patient', 'honest']), house(39, ['ambitious', 'sly', 'generous'])];
+  [a, b].forEach((c, i) => { if (lands[i]) { lands[i].lord = c.id; p.lords[c.id] = { guard: 150 + 40 * i, tax: 1, plot: 0, asked: 0 }; } });
+  remember(s, a, boss, 14, 'Served your father for twenty years', 20);
+  remember(s, a, b, -24, 'Got lands I was promised', 20);
+  remember(s, b, a, -20, 'Talks down to me in the hall', 20);
+  for (const [k, t] of [['command', 'bold'], ['steward', 'greedy'], ['charm', 'kind'], ['guile', 'sly']] as [Skill, Char['traits'][number]][]) {
+    const c = makeChar(s, { dyn: newMinorDyn(s), realm: p.id, years: int(s, 24, 44) });
+    c.skills[k] = int(s, 6, 8);
+    if (!c.traits.includes(t)) c.traits = [t, ...c.traits.filter(x => x !== OPPOSITE[t])].slice(0, 3);
+  }
+}
+
+/** The best person for an empty council seat. */
+export function bestFor(s: State, r: Realm, p: Post): Char | undefined {
+  const taken = new Set(Object.values(r.council)), k = POSTS[p].skill;
+  return Object.values(s.chars).filter(c => !c.died && c.realm === r.id && !c.heldBy && c.id !== r.ruler && !taken.has(c.id) && s.day - c.born >= 16 * YEAR)
+    .sort((a, b) => b.skills[k] + (r.lords[b.id] ? 1.5 : 0) - b.born / 1e9 - (a.skills[k] + (r.lords[a.id] ? 1.5 : 0) - a.born / 1e9))[0];
 }
 
 export function bestCommander(s: State, r: Realm): Char | undefined {
@@ -255,7 +311,7 @@ export function openSector(s: State, strength: number): Realm {
     if (reach < reachBest) { reachBest = reach; best = a; }
   }
   const dist = reachBest + 400;
-  const fresh = addSystems(s, 9, cx + Math.cos(best) * dist, cy + Math.sin(best) * dist, 240, k);
+  const fresh = addSystems(s, 14, cx + Math.cos(best) * dist, cy + Math.sin(best) * dist, 300, k);
   linkUp(s, fresh);
   // Two gates back to the old map.
   const links = fresh.flatMap(a => old.map(b => [Math.hypot(a.x - b.x, a.y - b.y), a, b] as [number, Sys, Sys])).sort((a, b) => a[0] - b[0]);
@@ -266,12 +322,12 @@ export function openSector(s: State, strength: number): Realm {
   const depth = (y: Sys) => links.find(l => l[1] === y)![0];
   const seat = fresh.slice().sort((a, b) => depth(b) - depth(a))[0];
   const r = makeRealm(s, s.dyns[newDyn(s)], { alloy: 200, credits: 400, haulers: 7 });
-  settle(s, r, seat, 5, k);
+  settle(s, r, seat, 8, k);
   makeFamily(s, r, pick(s, ['crown', 'glory', 'wealth'] as const));
   const n = Math.max(1, Math.min(3, Math.round(strength / 1500)));
   for (let i = 0; i < n; i++) {
     makeFleet(s, r.id, seat.id, buildWings(r.doctrine, Math.max(700, strength / n))).cmd = bestCommander(s, r)?.id ?? 0;
   }
-  log(s, 'world', `A far gate wakes at ${links[0][2].name}. Beyond it: nine systems and ${r.name}, who have never heard of anyone here.`, true);
+  log(s, 'world', `A far gate wakes at ${links[0][2].name}. Beyond it: fourteen systems and ${r.name}, who have never heard of anyone here.`, true);
   return r;
 }

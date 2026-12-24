@@ -37,6 +37,41 @@ The clock is real time with pause: 120 days to a year. It stops by itself whenev
 - Events are only ever built from things that are true in the world right now: a real captive, a real lord with a
   real grievance, a real resident whose friend died in your last battle.
 
+## Court is inside, Diplomacy is outside
+
+- **Court** shows only your own realm: four council seats, the lords sworn to you grouped by how close they are to
+  leaving, your family, your officers and your prisoners. **Diplomacy** has every other house, neighbours first, with
+  your shared border and whether they are thinking of attacking you.
+- The four seats do real work. The Marshal makes every fleet stronger, the Steward lets you run more systems, the Envoy
+  warms the other houses, the Spymaster slows plots. A seat also calms a lord, so the best person for a job
+  and the person you most need to please are often not the same.
+- Your people like and hate each other, not only you. Lords who are friends leave together.
+- Once a year you can hold court. Somebody brings a real quarrel: a feud, a claim to a seat, missing tax, a match
+  between two of your houses, a lord who wants a fleet near their border. A promised fleet is checked later.
+
+## Why keep more than one fleet
+
+One stack that crushes everything is the usual best answer in this kind of game. Fleet size is not capped or taxed here.
+Instead a second big fleet does things the first cannot:
+
+1. **Neighbours judge the border they can see.** Strength within three jumps counts in full; strength far away hardly
+   counts. The Borders list shows each one as held, thin or open. A fleet that never fights is still doing its job.
+2. **Crossfire.** Friendly fleets one jump away join each other's battles and arrive on the flank. Each extra direction
+   adds 10% to the whole side, up to 20%. Ships stacked in one system get nothing extra.
+3. **Battles wear crews out, the winner's too.** A spent fleet fights up to 35% worse and recovers at base. The fresh
+   second fleet is what finishes a war.
+4. **A lost battle is not a lost war.** Another fleet within two jumps covers the retreat and saves 40% of what would
+   have been lost.
+5. **Emergency footing.** At war with less than half your best strength, wings cost 40% less and build twice as fast.
+6. **Raiders** only go where no fleet is within three jumps, and lords trust a ruler whose fleet they can see.
+
+To keep this from being a chore, a fleet can be put **on guard**: it answers trouble within two jumps if it can win, and
+goes back. The other houses split, guard and combine their fleets by the same rules.
+
+Measured with bots, not people: over 60 years a realm that keeps one stack holds about a quarter less of the galaxy than
+the same realm with several fleets. If the main fleet dies mid-war, four years later the one-stack realm is at 83% of its
+strength and the other is back to 100% (`scripts/lostfleet.ts`, 40 galaxies). No realm was destroyed in either case.
+
 ## Economy and logistics without tech
 
 - Three raw goods, **food, ore and fuel**, plus credits from trade worlds. Your station smelts ore into **alloy**,
@@ -78,6 +113,12 @@ There is **no cooldown on conquest anywhere**. You may declare war the day after
 - A beaten house can be made to kneel at the peace table for the same reason.
 - No war ever requires occupying everything.
 
+## Size
+
+Four sizes: 80, 150 (default), 240 or 400 systems with 12 to 46 houses. A big map stays manageable because lords run most
+of a realm, distant houses only matter through your neighbours, and taking an empty system costs an outpost. Zoomed out,
+the map shows houses and not systems.
+
 ## How the three layers connect
 
 ```
@@ -116,4 +157,5 @@ There is **no cooldown on conquest anywhere**. You may declare war the day after
    feels cheap.
 7. **No aliens, faith or culture yet.** Human houses only.
 8. **Rebels want independence**, never your throne.
-9. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.
+9. **Crossfire stops at two extra directions (+20%)**, so splitting is worth it but five tiny fleets are not a trick.
+10. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.

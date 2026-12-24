@@ -1,5 +1,5 @@
 // Things that must always be true of a state. Used by the tests and long runs.
-import { adult, shipCount, type State } from './core.ts';
+import { adult, seatOf, shipCount, type State } from './core.ts';
 
 export function problems(s: State): string[] {
   const out: string[] = [];
@@ -26,6 +26,7 @@ export function problems(s: State): string[] {
       if (!s.systems.some(y => y.lord === Number(id))) bad(`${r.name} has a landless lord ${l?.name}`);
       num(r.lords[id].guard, 'guard'); num(r.lords[id].plot, 'plot');
     }
+    for (const id of Object.values(r.council)) if (id && (!s.chars[id] || s.chars[id].died || s.chars[id].realm !== r.id || seatOf(r, id) === '')) bad(`${r.name} has a bad councillor`);
     for (const k of ['food', 'ore', 'fuel', 'alloy', 'credits', 'weary', 'haulers'] as const) num(r[k], `${r.name} ${k}`);
   }
   for (const c of Object.values(s.chars)) {
@@ -39,7 +40,7 @@ export function problems(s: State): string[] {
   for (const f of s.fleets) {
     if (ids.has(f.id)) bad('duplicate fleet'); ids.add(f.id);
     if (!s.realms[f.realm]?.alive) bad(`${f.name} serves a dead realm`);
-    num(shipCount(f), f.name); num(f.supply, `${f.name} supply`);
+    num(shipCount(f), f.name); num(f.supply, `${f.name} supply`); num(f.worn, `${f.name} worn`);
     const c = s.chars[f.cmd];
     if (f.cmd && (!c || c.died || c.realm !== f.realm || c.heldBy || !adult(s, c))) bad(`${f.name} of ${s.realms[f.realm]?.name} has a bad commander ${c?.name}`);
   }

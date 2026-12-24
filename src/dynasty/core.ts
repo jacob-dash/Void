@@ -52,13 +52,20 @@ export interface Char {
   /** Realm holding this person prisoner or as a ward (0 = free). */
   heldBy: number;
   ward: boolean;
-  /** Seat on the council: a lord's wish that can be granted. */
-  council: boolean;
   /** Childhood focus chosen by the family. */
   focus: Skill | '';
   /** Battles won in command. */
   wins: number;
 }
+
+/** Council seats. Each does one real job, scaled by one skill. */
+export type Post = 'marshal' | 'steward' | 'envoy' | 'spy';
+export const POSTS: Record<Post, { name: string; skill: Skill; text: string }> = {
+  marshal: { name: 'Marshal', skill: 'command', text: 'Every fleet fights 1% better per point of Command, and tired crews recover faster.' },
+  steward: { name: 'Steward', skill: 'steward', text: 'You can rule one more system yourself, two if their Stewardship is 8 or more.' },
+  envoy: { name: 'Envoy', skill: 'charm', text: 'Other rulers think better of you: twice their Charm above 4.' },
+  spy: { name: 'Spymaster', skill: 'guile', text: 'Plots against you grow 5% slower per point of Guile.' },
+};
 
 export interface Lord {
   /** Combat strength of their household guard, in fleet points. */
@@ -125,6 +132,10 @@ export interface Realm {
   born: number;
   /** Day the current ruler took the chair. */
   reign: number;
+  /** Who sits in each council seat (0 = empty). */
+  council: Record<Post, number>;
+  /** The largest fleet of recent years, slowly forgotten. Yards rush to replace a disaster. */
+  peak: number;
 }
 
 export interface Dyn { id: number; name: string; color: string }
@@ -148,6 +159,12 @@ export interface Fleet {
   /** Lord whose guard this is (0 = the realm's own). */
   levy: number;
   auto: boolean;
+  /** System this fleet guards (-1 = none). It answers threats nearby by itself and returns. */
+  post: number;
+  /** 0 fresh to 1 spent. Battles tire crews; time at a base cures it. */
+  worn: number;
+  /** Reaver raiders give up on this day (0 = never). */
+  until: number;
 }
 
 export interface Convoy {
@@ -221,7 +238,8 @@ export interface Station {
   strike: number;
 }
 
-export interface Side { realm: number; fleets: number[]; cmd: number; power: number }
+/** `help` lists the fleets that join from next door, and the system each comes from. */
+export interface Side { realm: number; fleets: number[]; cmd: number; power: number; help: { id: number; sys: number }[] }
 export interface Pending { sys: number; a: Side; b: Side; day: number }
 
 export interface State {
@@ -247,6 +265,8 @@ export interface State {
   log: Log[];
   battle: Pending | null;
   sectors: number;
+  /** Houses the galaxy began with. Politics is measured against this. */
+  houses: number;
   lastStory: number;
   /** Cooldowns so one-off stories do not repeat. */
   told: Record<string, number>;
@@ -301,15 +321,31 @@ export function queueEvent(s: State, kind: string, d: Ev['d'] = {}): void {
 let adjFor: State | null = null;
 let adjCount = -1;
 let adj: number[][] = [];
+let far: (Uint8Array | undefined)[] = [];
 /** Neighbouring system ids. Rebuilt when the galaxy grows. */
 export function near(s: State, id: number): number[] {
   if (adjFor !== s || adjCount !== s.lanes.length) {
-    adjFor = s; adjCount = s.lanes.length;
+    adjFor = s; adjCount = s.lanes.length; far = [];
     adj = s.systems.map(() => []);
     for (const [a, b] of s.lanes) { adj[a].push(b); adj[b].push(a); }
   }
   return adj[id];
 }
+
+/** Jumps between two systems, ignoring who is in the way. 99 = no way. Remembered, so it is cheap. */
+export function jumps(s: State, a: number, b: number): number {
+  near(s, a);
+  let row = far[a];
+  if (!row) {
+    row = far[a] = new Uint8Array(s.systems.length).fill(99);
+    row[a] = 0;
+    const open = [a];
+    for (let i = 0; i < open.length; i++) for (const v of adj[open[i]]) if (row[v] === 99) { row[v] = Math.min(98, row[open[i]] + 1); open.push(v); }
+  }
+  return row[b];
+}
+/** Jumps from a system to the nearest of several. */
+export const nearest = (s: State, a: number, list: number[]) => list.reduce((d, b) => Math.min(d, jumps(s, a, b)), 99);
 
 /**
  * Cheapest route, not counting the start. `cost` prices entering a system.
@@ -402,7 +438,15 @@ export function cmdMod(s: State, id: number): number {
   if (!alive(c)) return 0.92;
   return 1 + (c.skills.command - 5) * 0.035 + (has(c, 'bold') ? 0.04 : has(c, 'craven') ? -0.04 : 0);
 }
-export const fleetPower = (s: State, f: Fleet) => points(f.ships) * supplyMod(f) * cmdMod(s, f.cmd);
+/** Who holds a council seat, if they are fit to serve. */
+export function seated(s: State, r: Realm | undefined, p: Post): Char | undefined {
+  const c = r && s.chars[r.council[p]];
+  return c && !c.died && c.realm === r!.id && !c.heldBy ? c : undefined;
+}
+export const seatOf = (r: Realm | undefined, id: number): Post | '' => (r && (Object.keys(POSTS) as Post[]).find(p => r.council[p] === id)) || '';
+/** Tired crews fight worse: a spent fleet loses 35%. */
+export const wornMod = (f: Fleet) => 1 - 0.35 * f.worn;
+export const fleetPower = (s: State, f: Fleet) => points(f.ships) * supplyMod(f) * cmdMod(s, f.cmd) * wornMod(f) * (1 + 0.01 * (seated(s, s.realms[f.realm], 'marshal')?.skills.command ?? 0));
 
 export function realmPower(s: State, r: number): number {
   let p = 0;
@@ -415,8 +459,14 @@ export function realmPower(s: State, r: number): number {
 export function grip(s: State, r: Realm): number {
   const c = ruler(s, r);
   const hall = r.id === s.player && s.station.mods.some(m => m.kind === 'office' && m.done <= s.day) ? 1 : 0;
-  return 3 + Math.floor((c?.skills.steward ?? 4) / 4) + hall;
+  const st = seated(s, r, 'steward')?.skills.steward ?? 0;
+  return 3 + Math.floor((c?.skills.steward ?? 4) / 4) + hall + (st >= 8 ? 2 : st ? 1 : 0);
 }
 export function strain(s: State, r: Realm): number {
   return Math.max(0, direct(s, r.id).length - grip(s, r));
 }
+
+/** How far a fleet's presence is felt: borders within this many jumps count as guarded. */
+export const COVER = 3;
+/** The share of the galaxy at which everyone else starts to worry. Lower where there are more houses. */
+export const towering = (s: State) => clamp(0.1 + 1.7 / Math.max(4, s.houses), 0.17, 0.34);

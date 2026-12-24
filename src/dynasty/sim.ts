@@ -1,8 +1,9 @@
 // One day of the galaxy. The player's own battles and decisions stop the clock.
 
-import { me, realmList, type State } from './core.ts';
+import { held, me, realmList, seated, type State } from './core.ts';
 import { economyTick, moveTick } from './economy.ts';
 import { storyTick, viewEvent } from './events.ts';
+import { POST_IDS } from './actions.ts';
 import { courtTick, lifeTick } from './people.ts';
 import { commandTick, installHooks, politicsTick } from './politics.ts';
 import { stationTick } from './station.ts';
@@ -35,10 +36,11 @@ export function tick(s: State): void {
 /** Goals for the first stretch, ticked off from the state itself. */
 export const GOALS: { id: string; text: string; done: (s: State) => boolean }[] = [
   { id: 'build', text: 'Station: build a room. Quarters bring in more people.', done: s => s.station.mods.length > 9 },
-  { id: 'nest', text: 'Galaxy: send the Home Fleet to clear the Reavers next door, and stay six days to claim the system.', done: s => s.systems.filter(y => y.owner === s.player).length > 3 },
-  { id: 'hauler', text: 'Station: buy a hauler so the new system pays.', done: s => me(s).haulers >= 5 },
-  { id: 'person', text: 'Court: open a rival, read what they want, and make one deal.', done: s => s.pacts.some(p => p.includes(s.player)) || !!s.goals.deal },
+  { id: 'nest', text: 'Galaxy: send the Home Fleet to clear the Reavers next door, and stay six days to claim the system.', done: s => held(s, s.player).length > 6 },
+  { id: 'hauler', text: 'Station: buy a hauler so the new system pays.', done: s => me(s).haulers >= 6 },
+  { id: 'lord', text: 'Court: put someone in each of the four council seats.', done: s => POST_IDS.every(p => seated(s, me(s), p)) },
+  { id: 'person', text: 'Diplomacy: open a neighbour, read what they want, and make one deal.', done: s => s.pacts.some(p => p.includes(s.player)) || !!s.goals.deal },
   { id: 'depot', text: 'Galaxy: put a depot on the border you expect trouble from.', done: s => s.systems.some(y => y.owner === s.player && y.depot >= 0) },
-  { id: 'lord', text: 'Court: when you hold more than you can grip, make someone a lord.', done: s => Object.keys(me(s).lords).length > 0 },
+  { id: 'guard', text: 'Galaxy: leave a second fleet on guard at another border.', done: s => new Set(s.fleets.filter(f => f.realm === s.player && f.post >= 0).map(f => f.post)).size > 1 },
 ];
 export function goalTick(s: State): void { for (const g of GOALS) if (!s.goals[g.id] && g.done(s)) s.goals[g.id] = true; }

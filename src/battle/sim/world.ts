@@ -74,6 +74,8 @@ export interface Fleet {
   initial: number;
   /** Lateral position in the army, -1 (one wing) to 1 (the other). */
   u: number;
+  /** Came from a neighbouring system, on the flank. */
+  flank?: boolean;
 }
 
 export class World {

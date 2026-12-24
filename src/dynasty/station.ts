@@ -182,7 +182,7 @@ export function startStation(s: State): void {
   const put = (kind: string, x: number, y: number) => s.station.mods.push({ id: s.next++, kind, x, y, done: 0, on: true });
   put('hall', 6, 3); put('quarters', 6, 5); put('quarters', 8, 5); put('commons', 6, 6); put('farm', 4, 5);
   put('reactor', 9, 3); put('smelter', 10, 3); put('dock', 10, 2); put('yard', 3, 3);
-  for (let i = 0; i < 20; i++) newResident(s);
+  for (let i = 0; i < 23; i++) newResident(s);
   const a = s.station.people;
   a[0].friend = a[10].id; a[10].friend = a[0].id;
   a[2].love = a[14].id; a[14].love = a[2].id;

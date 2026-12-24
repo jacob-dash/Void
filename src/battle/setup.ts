@@ -14,8 +14,11 @@ export function setupFrom(s: State, p: Pending): BattleSetup {
     return (d.realm === y.owner && !y.occ ? 12 : 0) + (alive(c) ? (has(c, 'bold') ? 10 : has(c, 'craven') ? -10 : 0) : -4);
   };
   const plan = !alive(foe) ? 'line' : has(foe, 'bold') || has(foe, 'wrathful') ? 'wedge' : has(foe, 'sly') || foe.skills.guile > 6 ? 'pincer' : has(foe, 'patient') ? 'oblique' : 'line';
+  const flank = (d: Side) => d.help.map(h => s.fleets.find(f => f.id === h.id)).filter(f => !!f).map(f => ({ name: f.name, ships: f.ships.map(Math.round) }));
+  const main = (d: Side) => { const away = new Set(d.help.map(h => h.id)); return sideShips(s, { ...d, fleets: d.fleets.filter(f => !away.has(f)) }).map(Math.round); };
   return {
-    ships: [sideShips(s, p.a).map(Math.round), sideShips(s, p.b).map(Math.round)], deployments: ['line', plan],
-    power: [sidePower(s, p.a), sidePower(s, p.b)], steady: [steady(p.a), steady(p.b)], seed: (Math.floor(s.day) * 7919 + p.sys * 31) | 0,
+    ships: [main(p.a), main(p.b)], flanks: [flank(p.a), flank(p.b)], deployments: ['line', plan],
+    // Squared: damage counts once where numbers count twice, so this keeps the strengths we show honest.
+    power: [sidePower(s, p.a) ** 2, sidePower(s, p.b) ** 2], steady: [steady(p.a), steady(p.b)], seed: (Math.floor(s.day) * 7919 + p.sys * 31) | 0,
   };
 }
