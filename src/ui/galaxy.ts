@@ -1,18 +1,15 @@
 // The galaxy map: territory, lanes, freight you can watch, and fleets.
 
-import { JUMP, crown, enemiesOf, hostile, jumps, near, shipCount, supplyFrac, vassals, type Fleet, type Good, type Realm, type State } from '../dynasty/core.ts';
+import { JUMP, crown, enemiesOf, hostile, jumps, near, shipCount, supplyFrac, type Fleet, type Good, type Realm, type State } from '../dynasty/core.ts';
 import { fleetPath } from '../dynasty/economy.ts';
 import { GUARD } from '../dynasty/fronts.ts';
 import { siegeDays } from '../dynasty/war.ts';
 import { gate, shields } from '../dynasty/worlds.ts';
+import { Land, mix } from './land.ts';
 
 export const GOOD_COLOR: Record<Good | 'supply', string> = { food: '#8fbf7a', ore: '#c98f5f', fuel: '#6fb3c7', trade: '#e0c060', supply: '#f0ece4' };
 
-/** Halfway between two colours: a vassal's land looks like a shade of its crown's. */
-export function mix(a: string, b: string, k = 0.5): string {
-  const v = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
-  return `#${[0, 1, 2].map(i => Math.round(v(a, i) * (1 - k) + v(b, i) * k).toString(16).padStart(2, '0')).join('')}`;
-}
+export { mix };
 export interface Pick { sys: number; fleet: number }
 
 export class GalaxyView {
@@ -23,10 +20,7 @@ export class GalaxyView {
   private stars: [number, number, number, number][] = [];
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  /** Territory is painted solid here, then laid down faintly, so overlaps do not show. */
-  private land = document.createElement('canvas');
-  /** The line around everything under one crown. */
-  private rim = document.createElement('canvas');
+  private land = new Land();
   private w = 1; private h = 1; private dpr = 1;
   private spots: { id: number; x: number; y: number }[] = [];
 
@@ -76,37 +70,14 @@ export class GalaxyView {
     if (!this.canvas.width) return;
     const c = this.ctx, z = this.zoom;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    c.fillStyle = '#12110f';
-    c.fillRect(0, 0, this.w, this.h);
+    // Every bit of space between the systems belongs to somebody, or visibly to nobody.
+    this.land.draw(c, s, { x: this.x, y: this.y, zoom: z, w: this.w, h: this.h, dpr: this.dpr, oy: 12 });
     for (const [a, b, r, o] of this.stars) {
       const px = ((a * 1.4 * this.w - this.x * z * 0.12) % (this.w * 1.02) + this.w * 1.02) % (this.w * 1.02);
       const py = ((b * 1.4 * this.h - this.y * z * 0.12) % (this.h * 1.02) + this.h * 1.02) % (this.h * 1.02);
       c.fillStyle = `rgba(236,226,210,${o})`;
       c.fillRect(px, py, r, r);
     }
-
-    // Territory: soft discs per system, merged by colour, then lanes over them.
-    const reach = 74 * z, land = this.land, L = land.getContext('2d')!;
-    if (land.width !== this.canvas.width || land.height !== this.canvas.height) { land.width = this.canvas.width; land.height = this.canvas.height; }
-    L.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    L.clearRect(0, 0, this.w, this.h);
-    for (const r of Object.values(s.realms)) {
-      if (!r.alive || r.reaver) continue;
-      const mine = s.systems.filter(y => y.owner === r.id);
-      L.fillStyle = r.liege ? mix(r.color, s.realms[r.liege].color, 0.55) : r.color;
-      for (const y of mine) { L.beginPath(); L.arc(this.sx(y.x), this.sy(y.y), reach, 0, Math.PI * 2); L.fill(); }
-      for (const [a, b] of s.lanes) {
-        const A = s.systems[a], B = s.systems[b];
-        if (A.owner !== r.id || B.owner !== r.id) continue;
-        const ax = this.sx(A.x), ay = this.sy(A.y), bx = this.sx(B.x), by = this.sy(B.y), d = Math.hypot(bx - ax, by - ay) || 1;
-        const nx = (-(by - ay) / d) * reach * 0.55, ny = ((bx - ax) / d) * reach * 0.55;
-        L.beginPath(); L.moveTo(ax + nx, ay + ny); L.lineTo(bx + nx, by + ny); L.lineTo(bx - nx, by - ny); L.lineTo(ax - nx, ay - ny); L.fill();
-      }
-    }
-    c.globalAlpha = z < 0.45 ? 0.34 : 0.19;
-    c.drawImage(land, 0, 0, this.w, this.h);
-    c.globalAlpha = 1;
-    this.borders(s, reach);
 
     // Lanes.
     const foes = new Set(enemiesOf(s, s.player));
@@ -279,29 +250,6 @@ export class GalaxyView {
     }
     c.setLineDash([]); c.strokeStyle = '#e06c6c'; c.lineWidth = 3;
     for (const id of cuts) { const x = this.sx(s.systems[id].x), y = this.sy(s.systems[id].y) - 24 * Math.max(0.7, Math.min(1.4, this.zoom)); c.beginPath(); c.moveTo(x - 6, y - 6); c.lineTo(x + 6, y + 6); c.moveTo(x + 6, y - 6); c.lineTo(x - 6, y + 6); c.stroke(); }
-  }
-  /** One line around each crown and all its vassals, so an empire reads as one thing. */
-  private borders(s: State, reach: number): void {
-    const m = this.rim, R = m.getContext('2d')!;
-    if (m.width !== this.canvas.width || m.height !== this.canvas.height) { m.width = this.canvas.width; m.height = this.canvas.height; }
-    const blob = (list: State['systems'], q: number) => {
-      const ids = new Set(list.map(y => y.id));
-      for (const y of list) { R.beginPath(); R.arc(this.sx(y.x), this.sy(y.y), q, 0, Math.PI * 2); R.fill(); }
-      R.lineWidth = 2 * (reach * 0.55 + q - reach);
-      for (const [a, b] of s.lanes) if (ids.has(a) && ids.has(b)) { R.beginPath(); R.moveTo(this.sx(s.systems[a].x), this.sy(s.systems[a].y)); R.lineTo(this.sx(s.systems[b].x), this.sy(s.systems[b].y)); R.stroke(); }
-    };
-    for (const r of Object.values(s.realms)) {
-      if (!r.alive || r.reaver || r.liege || !(r.id === s.player || vassals(s, r.id).length)) continue;
-      const list = s.systems.filter(y => y.owner > 0 && crown(s, y.owner) === r.id), wide = r.id === s.player ? 2.6 : 1.8;
-      R.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      R.clearRect(0, 0, this.w, this.h);
-      R.fillStyle = R.strokeStyle = r.color;
-      blob(list, reach + wide);
-      R.globalCompositeOperation = 'destination-out'; blob(list, reach); R.globalCompositeOperation = 'source-over';
-      this.ctx.globalAlpha = r.id === s.player ? 0.95 : 0.6;
-      this.ctx.drawImage(m, 0, 0, this.w, this.h);
-    }
-    this.ctx.globalAlpha = 1;
   }
   private names(s: State): void {
     const c = this.ctx, z = this.zoom;

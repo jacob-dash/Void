@@ -3,16 +3,16 @@
 // winner is supply, lords, and the League (see politics.ts).
 
 import {
-  YEAR, adult, alive, allied, chance, clamp, crown, enemiesOf, pact, vassals, fleetPower, fullName, has, held, hostile, isLord, isRuler, jumps, log,
+  JUMP, YEAR, adult, alive, allied, chance, clamp, crown, enemiesOf, pact, place, vassals, fleetPower, fullName, has, held, hostile, isLord, isRuler, jumps, log,
   near, points, queueEvent, realmPower, rnd, ruler, shipCount, supplyCap, supplyFrac, warBetween,
   type Char, type Fleet, type Goal, type Pending, type Realm, type Side, type State, type War,
   neighbours,
 } from './core.ts';
-import { CLAIM, tidy } from './economy.ts';
+import { CLAIM, laneKey, tidy } from './economy.ts';
 import { bestCommander, buildWings, makeFleet, makeRealm } from './gen.ts';
 import { COLORS, children, court, kill, remember, type Reason } from './people.ts';
 import { stationThought } from './station.ts';
-import { bombard, callGarrison, coverFort, fleetRoute, foldGarrisons, siegeForecast } from './worlds.ts';
+import { bombard, callGarrison, coverFort, fleetRoute, foldGarrisons, gate, siegeForecast } from './worlds.ts';
 import { installRuler } from './houses.ts';
 import { answers, submit, unbind } from './vassals.ts';
 import { turnVassals } from './compact.ts';
@@ -195,24 +195,26 @@ export function siegeTick(s: State): void {
 
 /** Each extra direction a side attacks from is worth this much. */
 export const CROSSFIRE = 0.1;
-export const crossfire = (d: Side) => Math.min(2, new Set(d.help.map(h => h.sys)).size) * CROSSFIRE;
+export const crossfire = (d: Side) => Math.min(2, new Set(d.help.map(h => h.sys).filter(id => id !== d.from)).size) * CROSSFIRE;
 
 /**
  * Fleets that march to the sound of the guns: friends standing next door, or already on
  * their way in, fight in this battle too. Anyone facing an enemy of their own stays put.
  */
-function helpers(s: State, realm: number, foe: number, sys: number): Fleet[] {
-  return s.fleets.filter(f => f.sys !== sys && !f.rout && jumps(s, f.sys, sys) === 1 && (!f.path.length || f.path[0] === sys) && shipCount(f) >= 1
+function helpers(s: State, realm: number, foe: number, sys: number, lane?: [number, number]): Fleet[] {
+  // Out on a lane, help comes from either end of it.
+  const close = (f: Fleet) => (lane ? lane.includes(f.sys) && (!f.path.length || lane.includes(f.path[0])) : f.sys !== sys && jumps(s, f.sys, sys) === 1 && (!f.path.length || f.path[0] === sys));
+  return s.fleets.filter(f => !f.rout && close(f) && shipCount(f) >= 1
     && !s.realms[f.realm].reaver && supplyFrac(f) > 0.1 && f.worn < 0.85
     && (f.realm === realm || (allied(s, f.realm, realm) && !!warBetween(s, f.realm, foe)))
-    && !s.fleets.some(o => o.sys === f.sys && !o.rout && hostile(s, o.realm, f.realm)));
+    && !s.fleets.some(o => o.sys === f.sys && !o.rout && (!lane || o.t === 0) && hostile(s, o.realm, f.realm)));
 }
-function makeSide(s: State, realm: number, main: Fleet[], sys: number, foe: number): Side {
-  const extra = helpers(s, realm, foe, sys).filter(f => !main.includes(f)), fleets = [...main, ...extra], help = extra.map(f => ({ id: f.id, sys: f.sys }));
+function makeSide(s: State, realm: number, main: Fleet[], sys: number, foe: number, lane?: [number, number]): Side {
+  const extra = helpers(s, realm, foe, sys, lane).filter(f => !main.includes(f)), fleets = [...main, ...extra], help = extra.map(f => ({ id: f.id, sys: f.sys }));
   const lead = fleets.slice().sort((a, b) => (a.fort ? 1 : 0) - (b.fort ? 1 : 0) || (alive(s.chars[b.cmd]) ? 1 : 0) - (alive(s.chars[a.cmd]) ? 1 : 0) || points(b.ships) - points(a.ships))[0];
   const y = s.systems[sys];
-  const home = y.owner && !y.occ && fleets.some(f => f.realm === y.owner) ? 1 + 0.04 * y.bastion : 1;
-  const d: Side = { realm, fleets: fleets.map(f => f.id), cmd: lead.cmd, power: 0, help };
+  const home = !lane && y.owner && !y.occ && fleets.some(f => f.realm === y.owner) ? 1 + 0.04 * y.bastion : 1;
+  const d: Side = { realm, fleets: fleets.map(f => f.id), cmd: lead.cmd, power: 0, help, ...(lane ? { from: main[0].sys } : {}) };
   d.power = fleets.reduce((n, f) => n + fleetPower(s, f), 0) * home * (1 + crossfire(d));
   return d;
 }
@@ -227,19 +229,44 @@ export function battleTick(s: State): void {
     for (const f of list) { const g = list.find(o => hostile(s, f.realm, o.realm)); if (g) { pair = [f, g]; break; } }
     if (!pair) continue;
     const [f, g] = pair[1].realm === s.player ? [pair[1], pair[0]] : pair;
-    const a = list.filter(x => x.realm === f.realm || (hostile(s, x.realm, g.realm) && !hostile(s, x.realm, f.realm) && x.realm !== g.realm));
-    const b = list.filter(x => !a.includes(x) && (x.realm === g.realm || (hostile(s, x.realm, f.realm) && !hostile(s, x.realm, g.realm))));
+    const [a, b] = split(s, f, g, list);
     // Under the guns of a wall its garrison fights too.
     const y = s.systems[sys], ours = (x: Fleet) => x.realm === y.owner || allied(s, x.realm, y.owner);
     const hold = [a, b].find(d => d.some(ours));
     if (y.owner > 0 && hold && (hold === a ? b : a).some(x => hostile(s, x.realm, y.owner))) { const c = callGarrison(s, y); if (c) hold.push(c); }
-    // The player leads their side if any of their ships are in it.
-    const aLead = a.some(x => x.realm === s.player) ? s.player : f.realm, bLead = b.some(x => x.realm === s.player) ? s.player : g.realm;
-    let p: Pending = { sys, a: makeSide(s, aLead, a, sys, g.realm), b: makeSide(s, bLead, b, sys, f.realm), day: s.day };
-    if (bLead === s.player) p = { ...p, a: p.b, b: p.a };
-    if (p.a.realm === s.player && !s.autopilot) { s.battle = p; return; }
-    finishBattle(s, p, autoResolve(s, p));
+    if (clash(s, sys, a, b, f.realm, g.realm)) return;
   }
+  // Then the fleets that ran into each other between systems.
+  const lanes = new Map<string, Fleet[]>();
+  for (const f of s.fleets) if (!f.rout && f.path.length && shipCount(f) >= 1) { const k = laneKey(f); lanes.set(k, [...(lanes.get(k) ?? []), f]); }
+  for (const all of lanes.values()) {
+    // An earlier fight today may have changed who is still here.
+    const list = all.filter(f => !f.rout && f.path.length && s.fleets.includes(f));
+    const pair = list.flatMap(f => list.filter(g => touch(f, g) && hostile(s, f.realm, g.realm)).map(g => [f, g]))[0];
+    if (!pair) continue;
+    const [f, g] = pair[1].realm === s.player ? [pair[1], pair[0]] : pair;
+    const lane: [number, number] = [f.sys, f.path[0]], pos = (x: Fleet) => (x.sys === lane[0] ? x.t : JUMP - x.t);
+    // Whoever is within a day and a half of the spot is in it from the start.
+    const [a, b] = split(s, f, g, [f, g, ...list.filter(x => x !== f && x !== g && Math.abs(pos(x) - pos(f)) <= 1.5)]);
+    if (clash(s, pos(f) < JUMP / 2 ? lane[0] : lane[1], a, b, f.realm, g.realm, lane)) return;
+  }
+}
+/** Two fleets on the same lane that are close enough to shoot. */
+const touch = (f: Fleet, g: Fleet) => f !== g && f.t > 0 && g.t > 0 && (f.sys === g.sys ? Math.abs(f.t - g.t) < 0.2 : f.t + g.t > JUMP - 0.01);
+/** Who stands with f and who with g. */
+function split(s: State, f: Fleet, g: Fleet, list: Fleet[]): [Fleet[], Fleet[]] {
+  const a = list.filter(x => x.realm === f.realm || (hostile(s, x.realm, g.realm) && !hostile(s, x.realm, f.realm) && x.realm !== g.realm));
+  return [a, list.filter(x => !a.includes(x) && (x.realm === g.realm || (hostile(s, x.realm, f.realm) && !hostile(s, x.realm, g.realm))))];
+}
+/** Fight it out, or stop the clock if it is the player's to command (then this is true). */
+function clash(s: State, sys: number, a: Fleet[], b: Fleet[], ra: number, rb: number, lane?: [number, number]): boolean {
+  // The player leads their side if any of their ships are in it.
+  const aLead = a.some(x => x.realm === s.player) ? s.player : ra, bLead = b.some(x => x.realm === s.player) ? s.player : rb;
+  let p: Pending = { sys, a: makeSide(s, aLead, a, sys, rb, lane), b: makeSide(s, bLead, b, sys, ra, lane), day: s.day, ...(lane ? { lane } : {}) };
+  if (bLead === s.player) p = { ...p, a: p.b, b: p.a };
+  if (p.a.realm === s.player && !s.autopilot) { s.battle = p; return true; }
+  finishBattle(s, p, autoResolve(s, p));
+  return false;
 }
 
 export interface Outcome {
@@ -271,7 +298,7 @@ export function autoResolve(s: State, p: Pending): Outcome {
 }
 
 export interface Report {
-  sys: number; won: boolean; winner: number; loser: number; before: [number, number]; after: [number, number];
+  sys: number; lane?: [number, number]; won: boolean; winner: number; loser: number; before: [number, number]; after: [number, number];
   fate: { who: number; what: string }[]; loot: number; score: number;
   /** Fleet that covered the beaten side's retreat, and how many ships that saved. */
   cover: string; saved: number;
@@ -282,7 +309,7 @@ export function finishBattle(s: State, p: Pending, o: Outcome): Report {
   const sides = [p.a, p.b] as const;
   const win = sides[o.winner], lose = sides[1 - o.winner];
   const before = sides.map(d => sideShips(s, d)) as [number[], number[]];
-  const y = s.systems[p.sys];
+  const at = place(s, p), battle = p.lane ? `battle ${at}` : `battle of ${s.systems[p.sys].name}`;
   // A second fleet close by is what turns a rout into a retreat.
   const li = 1 - o.winner, helping = new Set(lose.help.map(h => h.id));
   const lostBig = points(before[li]) - points(o.left[li]);
@@ -316,7 +343,7 @@ export function finishBattle(s: State, p: Pending, o: Outcome): Report {
     if (f.fort) continue;
     if (s.realms[f.realm].reaver) { s.fleets = s.fleets.filter(x => x !== f); continue; }
     // Those who came to help fall back to where they stood.
-    if (!helping.has(id) || f.path.length) retreat(s, f);
+    if (!helping.has(id) || f.path.length) fallBack(s, f, p, win);
   }
   foldGarrisons(s);
   if (lr.reaver) { loot = Math.round(20 + points(before[1 - o.winner]) * 0.12); wr.credits += loot; wr.alloy += loot * 0.4; }
@@ -325,13 +352,13 @@ export function finishBattle(s: State, p: Pending, o: Outcome): Report {
   const lc = names[1 - o.winner], wc = names[o.winner];
   if (alive(wc)) {
     wc.wins++;
-    if (o.flag[o.winner] && chance(s, 0.3)) { fate.push({ who: wc.id, what: 'died winning it' }); kill(s, wc, `was killed winning the battle of ${y.name}`, lc?.id ?? 0); }
+    if (o.flag[o.winner] && chance(s, 0.3)) { fate.push({ who: wc.id, what: 'died winning it' }); kill(s, wc, `was killed winning the ${battle}`, lc?.id ?? 0); }
     else if (o.flag[o.winner]) { wc.scar = true; fate.push({ who: wc.id, what: 'was wounded' }); }
   }
   if (alive(lc) && !lr.reaver) {
     const roll = rnd(s);
     const [pk, pc] = wr.reaver ? [0.2, 0] : o.flag[1 - o.winner] ? [0.3, 0.45] : [0.04, 0.16];
-    if (roll < pk) { fate.push({ who: lc.id, what: 'was killed' }); kill(s, lc, `was killed at the battle of ${y.name}`, wc?.id ?? wr.ruler); }
+    if (roll < pk) { fate.push({ who: lc.id, what: 'was killed' }); kill(s, lc, `was killed in the ${battle}`, wc?.id ?? wr.ruler); }
     else if (roll < pk + pc) { fate.push({ who: lc.id, what: 'was captured' }); capture(s, lc, wr); }
     else if (o.flag[1 - o.winner]) { lc.scar = true; fate.push({ who: lc.id, what: 'escaped, wounded' }); }
   }
@@ -342,8 +369,8 @@ export function finishBattle(s: State, p: Pending, o: Outcome): Report {
     const ref = Math.max(500, realmPower(s, lose.realm) + lostPts[1 - o.winner]);
     swing = Math.round(clamp(6 + (42 * lostPts[1 - o.winner]) / ref, 6, 40));
     w.score = clamp(w.score + swing * sideOf(w, win.realm), -100, 100);
-    w.battles.push({ day: s.day, sys: p.sys, won: win.realm, text: `${wr.name} beat ${lr.name} at ${y.name}` });
-    if (ruler(s, lr)?.motive === 'glory') remember(s, ruler(s, lr), ruler(s, wr), 14, `Beat us fairly at ${y.name}`, 10);
+    w.battles.push({ day: s.day, sys: p.sys, won: win.realm, text: `${wr.name} beat ${lr.name} ${at}` });
+    if (ruler(s, lr)?.motive === 'glory') remember(s, ruler(s, lr), ruler(s, wr), 14, `Beat us fairly ${at}`, 10);
   }
   if (!lr.reaver) wr.renown += 4;
   lr.renown = Math.max(0, lr.renown - 3);
@@ -351,11 +378,11 @@ export function finishBattle(s: State, p: Pending, o: Outcome): Report {
   if (!lr.reaver) lr.weary = clamp(lr.weary + lostFrac[1 - o.winner] * 24, 0, 100);
   if (mine) {
     const won = win.realm === s.player;
-    stationThought(s, won ? 10 : -8, won ? `We won at ${y.name}` : `We were beaten at ${y.name}`, 80);
-    log(s, 'war', `${won ? 'Victory' : 'Defeat'} at ${y.name}: ${wr.name} beat ${lr.name}${fate.length ? `. ${fate.map(f => `${s.chars[f.who].name} ${f.what}`).join('; ')}` : ''}.`, true);
-  } else if (!wr.reaver && !lr.reaver) log(s, 'war', `${wr.name} beats ${lr.name} at ${y.name}.`);
+    stationThought(s, won ? 10 : -8, won ? `We won ${at}` : `We were beaten ${at}`, 80);
+    log(s, 'war', `${won ? 'Victory' : 'Defeat'} ${at}: ${wr.name} beat ${lr.name}${fate.length ? `. ${fate.map(f => `${s.chars[f.who].name} ${f.what}`).join('; ')}` : ''}.`, true);
+  } else if (!wr.reaver && !lr.reaver) log(s, 'war', `${wr.name} beats ${lr.name} ${at}.`);
   return {
-    sys: p.sys, won: win.realm === s.player, winner: win.realm, loser: lose.realm, fate, loot, score: swing, cover: saved >= 1 ? guard?.name ?? `The guns of ${guns!.name}` : '', saved: Math.round(saved),
+    sys: p.sys, ...(p.lane ? { lane: p.lane } : {}), won: win.realm === s.player, winner: win.realm, loser: lose.realm, fate, loot, score: swing, cover: saved >= 1 ? guard?.name ?? `The guns of ${guns!.name}` : '', saved: Math.round(saved),
     before: before.map(v => Math.round(v.reduce((a, b) => a + b, 0))) as [number, number],
     after: o.left.map(v => Math.round(v.reduce((a, b) => a + b, 0))) as [number, number],
   };
@@ -363,6 +390,12 @@ export function finishBattle(s: State, p: Pending, o: Outcome): Report {
 
 /** Fall back to the nearest friendly system without an enemy in it. */
 export function retreat(s: State, f: Fleet): void {
+  f.path = haven(s, f) ?? [near(s, f.sys).includes(f.came) ? f.came : near(s, f.sys)[0]];
+  f.t = 0;
+  f.rout = true;
+}
+/** The way to that system, starting from f.sys (null = there is none). */
+function haven(s: State, f: Fleet): number[] | null {
   const r = s.realms[f.realm];
   let best: number[] | null = null;
   for (const y of s.systems) {
@@ -371,8 +404,20 @@ export function retreat(s: State, f: Fleet): void {
     const p = fleetRoute(s, f, f.sys, y.id, () => 1);
     if (p && p.length && (!best || p.length - (y.id === r.seat ? 0.5 : 0) < best.length)) best = p;
   }
-  f.t = 0;
-  f.path = best ?? [near(s, f.sys).includes(f.came) ? f.came : near(s, f.sys)[0]];
+  return best;
+}
+/** Beaten or slipping away. Out on a lane there are only two ways to go: back, or on if the enemy is behind. */
+function fallBack(s: State, f: Fleet, p: Pending, foe: Side): void {
+  f.chase = 0;
+  if (!p.lane || !f.path.length || !(f.t > 0) || !p.lane.includes(f.sys) || !p.lane.includes(f.path[0])) { retreat(s, f); return; }
+  const them = s.fleets.filter(o => foe.fleets.includes(o.id) && o.t > 0 && o.path.length && p.lane!.includes(o.sys) && p.lane!.includes(o.path[0]));
+  const on = them.length > 0 && them.every(o => o.sys === f.sys && o.t <= f.t), back = f.sys, end = f.path[0];
+  if (!on) { f.sys = end; f.t = Math.min(JUMP - 0.01, JUMP - f.t); }
+  const to = on ? end : back, y = s.systems[to];
+  // Behind our own wall is far enough. Otherwise keep going, or the winners catch up at the first stop.
+  const safe = gate(y) && !y.occ && (y.owner === f.realm || allied(s, y.owner, f.realm));
+  const more = safe ? [] : haven(s, { ...f, sys: to, came: f.sys, path: [] }) ?? [];
+  f.path = [to, ...(more[0] === f.sys ? [] : more)];
   f.rout = true;
 }
 /** Slip away before a fight: costs some ships, keeps the fleet. */
@@ -384,12 +429,12 @@ export function withdraw(s: State, p: Pending): void {
     f.ships = f.ships.map(v => v * 0.93);
     f.worn = Math.min(1, f.worn + 0.08);
     tidy(s, f);
-    retreat(s, f);
+    if (s.fleets.includes(f)) fallBack(s, f, p, p.b);
   }
   foldGarrisons(s);
   const w = warBetween(s, p.a.realm, p.b.realm);
   if (w) w.score = clamp(w.score - 4 * sideOf(w, p.a.realm), -100, 100);
-  log(s, 'war', `Your fleet slips away from ${s.systems[p.sys].name}, losing its stragglers.`, true);
+  log(s, 'war', `Your fleet slips away ${p.lane ? `from the fight ${place(s, p)}` : `from ${s.systems[p.sys].name}`}, losing its stragglers.`, true);
 }
 
 // ---- Captives -------------------------------------------------------------------

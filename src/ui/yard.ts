@@ -6,6 +6,7 @@ import { CLS_NAME, CLS_USE, TITAN, me, points, vassals, type State } from '../dy
 import { doneMods, output } from '../dynasty/station.ts';
 import { HIRED, LOT, bookCost, bookDays, buildDays, emergency, lostWings, lotPrice, orderWings, queueWing, shortHanded, wingBlock, wingPrice, yardSpeed } from '../dynasty/economy.ts';
 import { sendShips, shipsOffer } from '../dynasty/vassals.ts';
+import { autoRow } from './autobox.ts';
 import { G, acts, ask, btn, esc, meter, n0, open, tip, toast, wingTip } from './ctx.ts';
 
 export const strength = (s: State) => s.fleets.reduce((n, f) => n + (f.realm === s.player && !f.levy && !f.fort ? points(f.ships) : 0), 0);
@@ -34,6 +35,7 @@ export function shipOrders(s: State): string {
   let h = `<div class="kv"${tip('Ships in all your own fleets, against the most you ever had.')}><span>Fleet strength</span><b>${n0(now)} <small class="dim">at its best ${n0(peak)}</small></b></div>${meter(now, Math.max(1, peak))}`;
   if (c.n) h += `<div class="rebuild wrap">${btn(`Rebuild what you lost: ${c.n} wing${c.n > 1 ? 's' : ''}`, 'rebuild', '', { cls: 'primary', tip: lost.map((n, k) => (n ? `${n} ${CLS_NAME[k].toLowerCase()}` : '')).filter(Boolean).join(', ') })}<small>${c.alloy} alloy, ${c.credits} credits, paid wing by wing. About ${days(bookDays(s, r, lost))}. ${r.best.length ? `<a class="lnk" style="cursor:pointer;text-decoration:underline dotted" data-act="enough">This fleet is big enough</a>` : ''}</small></div>`;
   if (emergency(s, r)) h += '<div class="alert info" style="cursor:default">Emergency footing: less than half your old fleet is left, so wings cost 40% less and build twice as fast.</div>';
+  h += autoRow(s, 'ships', 'Build ships by itself');
   h += holdUps(s);
   if (r.queue.length || r.orders.length) {
     h += `<h3>In the yard${r.orders.length ? ` <span class="dim">· all done in about ${days(bookDays(s, r))}</span>` : ''}</h3>${r.queue.map((q, i) => `<div class="kv"><span>${CLS_NAME[q.cls]}</span><span class="num">${i ? 'paid, waiting' : `${Math.ceil(q.work / speed)} days`}</span></div>${i ? '' : meter(buildDays(q.cls) - q.work, buildDays(q.cls), 'neutral')}`).join('')}

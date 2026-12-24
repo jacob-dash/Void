@@ -72,6 +72,17 @@ Measured with bots, not people: over 60 years a realm that keeps one stack holds
 the same realm with several fleets. If the main fleet dies mid-war, four years later the one-stack realm is at 83% of its
 strength and the other is back to 100% (`scripts/lostfleet.ts`, 40 galaxies). No realm was destroyed in either case.
 
+## Meeting on a lane
+
+A lane takes six days, so most fleets are between systems most of the time. Enemies on the same lane fight where they meet,
+and a faster one catches a slower one from behind. There are no walls and no garrison out there. Friends at either end of the
+lane help, and those at the far end count as crossfire. The beaten go back the way they came (or on, if the enemy is behind
+them) and do not stop at the first world unless a gate of ours stands there.
+
+Two fleets that each go where the other one was can still dance around each other, so a fleet can hunt another: it heads for
+the first system on the prey's way that it can reach first, moves a quarter faster, and tires its crews doing it. Other houses
+hunt fleets that move about in their own space.
+
 ## Getting a fleet back
 
 After a loss the map says so, and one button orders everything you lost. Nothing in that dialog is greyed out for want of
@@ -100,6 +111,13 @@ there is alloy to spare, or build by hand. Lords build too, from their own purse
 Measured with bots (`scripts/walls.ts`, 22 galaxies, year ten, 80% of the fleet gone, a neighbour attacks): the crossing fell
 in 50% of the wars without a wall, 9% with a gate, never with stage four or six. The other houses mostly judge
 a high wall right and stay away from it early on; long sieges come later, when fleets have grown.
+
+## Auto build
+
+Three switches, off until asked for: worlds, ships, station rooms. It does what the player could do by hand, at the same prices,
+leaves 40 alloy and 30 credits, and waits while the player has ships on order. Plans the player gave a world are followed;
+other worlds get walls where a gate would shut land off, a port where four or more lanes meet, works everywhere else. It saves for
+one thing at a time: ships first when the fleet is thin or there is a war, otherwise rooms, worlds, then ships.
 
 ## Installing houses
 
@@ -232,6 +250,12 @@ There is **no cooldown on conquest anywhere**. You may declare war the day after
   vassal with its family, its grudges and its old name, so it becomes a future character instead of a chore.
 - A beaten house can be made to kneel at the peace table for the same reason.
 - No war ever requires occupying everything.
+
+## The map is all land
+
+Every point of the galaxy belongs to its nearest system, so realms share borders and there are no holes between the stars.
+Vassals are a shade of their crown inside its line, occupied worlds are striped in the occupier's colour, and unclaimed systems
+show as grey patches: that is what there is to take. It is only a picture. Nothing in the rules counts area.
 
 ## Size
 

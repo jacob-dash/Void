@@ -523,7 +523,13 @@ function campaign(s: State, r: Realm, foes: number[], free: Set<Fleet>, m: Retur
       const v = t.v - jumps(s, f.path[0] ?? f.sys, t.id) * 1.6 + (f.sys === t.id && s.systems[t.id].siege > 0 ? 6 : 0) + (t.there ? 2 : 0);
       if (v > bv) { bv = v; best = t.id; }
     }
-    if (best >= 0) { taken.add(best); boast(best, p); send(f, best); }
+    if (best < 0) continue;
+    taken.add(best); boast(best, p); send(f, best);
+    // Enemies on the move in our own space are run down, not followed from world to world.
+    if (list.some(t => t.id === best && t.ours) && f.worn < 0.6) {
+      const g = s.fleets.filter(o => o.path.length && !o.rout && hostile(s, o.realm, r.id) && (o.sys === best || o.path[0] === best)).sort((x, y) => points(y.ships) - points(x.ships))[0];
+      if (g) f.chase = g.id;
+    }
   }
   if (!free.size) return;
   if (den >= 0 && !list.some(t => t.ours && t.around <= [...free].reduce((n, f) => n + fleetPower(s, f), 0) * 1.1)) { for (const f of [...free]) send(f, den); return; }
@@ -610,6 +616,7 @@ function base(s: State, r: Realm, f: Fleet): number {
 }
 function go(s: State, f: Fleet, to: number): void {
   const end = f.path.length ? f.path[f.path.length - 1] : f.sys;
+  f.chase = 0;
   if (end !== to) orderFleet(s, f, to);
 }
 export function joinFleets(s: State, a: Fleet, b: Fleet): void {

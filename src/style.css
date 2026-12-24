@@ -154,3 +154,4 @@ input[type=text] { font: inherit; color: var(--text); background: var(--panel-2)
 
 .term { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 5px 0; } .term .seg { justify-content: flex-end; }
 .alert + .row { margin-top: 14px; }
+.check.top { align-items: flex-start; } .check.top i { margin-top: 3px; } .check.top small { display: block; line-height: 1.35; }

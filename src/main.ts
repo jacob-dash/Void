@@ -1,7 +1,7 @@
 // Boot, clock, input and saves. Screens are HTML strings refreshed a few times a
 // second and only written when they change; the maps are canvases drawn every frame.
 
-import { me, points, ruler, warBetween, type Pending, type State } from './dynasty/core.ts';
+import { hostile, me, points, ruler, warBetween, type Pending, type State } from './dynasty/core.ts';
 import { orderFleet, fleetPath } from './dynasty/economy.ts';
 import { SIZES, newState, type Size } from './dynasty/gen.ts';
 import { migrate } from './dynasty/migrate.ts';
@@ -228,6 +228,7 @@ addEventListener('keydown', e => {
   else if (k === 'Enter' && G.screen === 'map' && G.sys >= 0) acts.enter(String(G.sys), '');
   else if (k === 'g') acts.guard(String(G.fleet), '');
   else if (k === 'b') acts.yard('', '');
+  else if (k === 'n') { acts.autoBuild('all', ''); toast(me(G.s).autoBuild?.worlds ? 'Auto build is on for worlds, ships and the station.' : 'Auto build is off.'); }
   else if (k === 't') { acts.screen('map', ''); map.roads = !map.roads; }
   else if (k === '+' || k === '=') G.speed = G.last = SP[Math.min(2, SP.indexOf(G.speed) + 1)];
   else if (k === '-') G.speed = SP[SP.indexOf(G.speed) - 1] ?? 0;
@@ -245,7 +246,7 @@ mc.addEventListener('pointermove', e => {
   map.hover = map.pick(G.s, e.offsetX, e.offsetY);
   mc.style.cursor = map.hover.sys >= 0 || map.hover.fleet ? 'pointer' : 'default';
   const f = G.s.fleets.find(x => x.id === G.fleet), o = G.s.fleets.find(x => x.id === map.hover.fleet);
-  showTip(o ? `<b>${esc(o.name)}</b><br>${esc(G.s.realms[o.realm].name)}, strength ${Math.round(points(o.ships))}` : map.hover.sys >= 0 ? hoverTip(G.s, map.hover.sys, f && f.realm === G.s.player ? fleetPath(G.s, f, map.hover.sys) : null) : '', e.clientX, e.clientY);
+  showTip(o ? `<b>${esc(o.name)}</b><br>${esc(G.s.realms[o.realm].name)}, strength ${Math.round(points(o.ships))}${f && f.realm === G.s.player && hostile(G.s, f.realm, o.realm) ? '<br><span class="soft">Right click to hunt it down</span>' : ''}` : map.hover.sys >= 0 ? hoverTip(G.s, map.hover.sys, f && f.realm === G.s.player ? fleetPath(G.s, f, map.hover.sys) : null) : '', e.clientX, e.clientY);
 });
 mc.addEventListener('pointerup', e => {
   if (e.button === 0 && drag && moved <= 5) { const p = map.pick(G.s, e.offsetX, e.offsetY); G.sys = p.sys; G.fleet = p.fleet; }
@@ -259,6 +260,7 @@ function order(x: number, y: number): void {
   const s = G.s, f = s.fleets.find(q => q.id === G.fleet && q.realm === s.player);
   let to = map.pick(s, x, y).sys;
   const o = s.fleets.find(q => q.id === map.pick(s, x, y).fleet);
+  if (f && o && hostile(s, f.realm, o.realm)) { acts.hunt(String(f.id), String(o.id)); dirty = true; return; }
   if (o) to = o.sys;
   if (to < 0) return;
   if (!f) { acts.enter(String(to), ''); dirty = true; return; }
