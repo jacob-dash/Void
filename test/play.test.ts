@@ -2,12 +2,13 @@
 // the interface calls, so it covers every decision the bots never see.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, wingCount, type State } from '../src/dynasty/core.ts';
+import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, vassals, wingCount, type State } from '../src/dynasty/core.ts';
 import * as A from '../src/dynasty/actions.ts';
 import * as H from '../src/dynasty/houses.ts';
+import * as V from '../src/dynasty/vassals.ts';
 import { PLANS } from '../src/dynasty/worlds.ts';
 import { problems } from '../src/dynasty/check.ts';
-import { orderFleet, queueWing } from '../src/dynasty/economy.ts';
+import { lostWings, orderFleet, orderWings, queueWing } from '../src/dynasty/economy.ts';
 import { choose, holdCourt, viewEvent } from '../src/dynasty/events.ts';
 import { newState } from '../src/dynasty/gen.ts';
 import { family, single, sum } from '../src/dynasty/people.ts';
@@ -21,7 +22,7 @@ function act(s: State, q: { rng: number }): void {
   const r = me(s), others = realmList(s).filter(x => x.id !== r.id), o = pick(q, others);
   if (!o) return;
   const fleets = s.fleets.filter(f => f.realm === r.id), f = fleets.length ? pick(q, fleets) : null, lands = held(s, r.id), y = pick(q, lands);
-  switch (int(q, 0, 27)) {
+  switch (int(q, 0, 32)) {
     case 0: case 1: case 2: case 3: { const k = pick(q, Object.keys(MODS).filter(x => x !== 'hall')); A.buyModule(s, k, int(q, 0, GRID_W - 1), int(q, 0, GRID_H - 1)); break; }
     case 4: queueWing(s, r, int(q, 1, CLS_NAME.length - 1)); break;
     case 5: A.buyHauler(s); break;
@@ -46,6 +47,10 @@ function act(s: State, q: { rng: number }): void {
     case 25: if (y.id !== r.seat && !y.occ) { const h = pick(q, H.hopefuls(s)); H.installNew(s, y.id, h.style, h.seed); } break;
     case 26: if (y.id !== r.seat && !y.occ) { const c = H.invitees(s).filter(x => H.inviteOffer(s, x).ok); if (c.length) H.installInvited(s, y.id, pick(q, c)); } break;
     case 27: { const l = Object.keys(r.lords).map(Number).filter(id => !H.freeBlock(s, id)); if (l.length && chance(q, 0.3)) H.setFree(s, pick(q, l)); break; }
+    case 28: if (chance(q, 0.3)) orderWings(r, lostWings(s, r)); else if (chance(q, 0.2)) r.orders = []; break;
+    case 29: case 30: { const c = lordCandidates(s, r); if (c.length && y.id !== r.seat && !y.occ && chance(q, 0.4)) { const id = pick(q, c).id; grant(s, r, y.id, id); V.makeVassal(s, id); } break; }
+    case 31: { const v = vassals(s, r.id); if (v.length) V.setOath(s, pick(q, v), pick(q, ['tax', 'duty'] as const), int(q, 0, 2)); break; }
+    case 32: { const l = vassals(s, r.id); if (!l.length) break; const v = pick(q, l), k = int(q, 0, 5); if (k === 0 && V.foldOffer(s, v).ok) V.foldIn(s, v); if (k === 1 && V.shipsOffer(s, v).ok) V.sendShips(s, v); if (k === 2 && chance(q, 0.2)) V.letGo(s, v); if (k === 3 && y.id !== r.seat && !y.occ && !y.lord) V.cede(s, y.id, v); if (k === 4) V.setOath(s, v, 'wars', int(q, 0, 1)); if (k === 5) A.develop(s, held(s, v.id)[0].id, 'fort'); break; }
   }
 }
 for (const seed of [3, 14, 159, 2653]) test(`random play stays sound, seed ${seed}`, () => {

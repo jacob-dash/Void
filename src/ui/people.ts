@@ -13,6 +13,7 @@ import { sideOf } from '../dynasty/war.ts';
 import { G, acts, ask, btn, close, esc, fig, go, link, meter, n0, open, realmDot, signed, tip, toast, tone, whyList } from './ctx.ts';
 import { lordLine } from './panels.ts';
 import { freeBlock } from '../dynasty/houses.ts';
+import { oathCard } from './crown.ts';
 import { charFace } from './portrait.ts';
 
 const SK: Record<Skill, [string, string]> = {
@@ -62,7 +63,8 @@ export function card(s: State, c: Char): string {
   if (adult(s, c) && c.id !== boss.id) h += `<p class="soft">${MOTIVE_TEXT[c.motive]}</p>`;
   if (kin.length) h += `<p class="soft wrap">${kin.join('. ')}.</p>`;
 
-  if (r?.lords[c.id] && mine) {
+  if (foreign && top && r.liege === s.player) h += oathCard(s, r);
+  else if (r?.lords[c.id] && mine) {
     const l = r.lords[c.id], v = loyalty(s, r, c.id), gang = rebels(s, r, c.id).slice(1);
     h += `<h3>Loyalty <b class="${tone(v)}">${signed(v)}</b></h3>${whyList(loyaltyReasons(s, r, c.id))}
     <div class="kv wrap"${tip('At 100 they act on it.')}><span>Plotting</span><b class="${l.plot > 45 ? 'bad' : ''}">${n0(l.plot)}</b></div>${meter(l.plot, 100, l.plot > 45 ? 'low' : 'neutral')}
@@ -81,16 +83,17 @@ export function card(s: State, c: Char): string {
 
   h += '<h3>Do</h3>';
   const b: string[] = [];
-  if (mine && r.lords[c.id]) b.push(btn('Make them a free house', 'freeHouse', c.id, { off: freeBlock(s, c.id), tip: 'They leave with their worlds and rule as your client: tribute, and ships in your wars.' }));
+  if (mine && r.lords[c.id]) b.push(btn('Raise to vassal', 'freeHouse', c.id, { off: freeBlock(s, c.id), tip: 'A realm of their own under your crown: their fleet, their decisions, and an oath to you.' }));
   if (c.heldBy === s.player && !c.ward && !mine) {
     h += ask('Offer them a place', 'recruit', c.id, recruitOffer(s, c));
     b.push(btn(`Ransom for ${ransomPrice(s, c)}`, 'ransom', c.id), btn('Send home', 'free', c.id), btn('Execute', 'kill', c.id, { cls: 'danger' }));
   }
   if (foreign && top && r.alive) {
     const w = s.wars.find(x => sideOf(x, s.player) && sideOf(x, r.id) === -sideOf(x, s.player));
-    if (allied(s, r.id, s.player)) { h += ask('Call them to war', 'call', r.id, callAlly(s, r)); b.push(btn('End the pact', 'unpact', r.id, { cls: 'danger' })); }
+    if (r.liege === s.player) h += ask('Call them to war', 'call', r.id, callAlly(s, r));
+    else if (allied(s, r.id, s.player)) { h += ask('Call them to war', 'call', r.id, callAlly(s, r)); b.push(btn('End the pact', 'unpact', r.id, { cls: 'danger' })); }
     else h += ask('Swear a pact', 'pact', r.id, pactOffer(s, r));
-    h += ask('Ask them to kneel', 'fealty', r.id, fealtyOffer(s, r));
+    if (r.liege !== s.player) h += ask('Ask them to become your vassal', 'fealty', r.id, fealtyOffer(s, r));
     b.push(btn(`Send a gift (${giftCost} cr)`, 'gift', r.id, { off: me(s).credits < giftCost ? `Needs ${giftCost} credits` : hostile(s, r.id, s.player) ? 'You are at war' : '' }));
     b.push(w ? btn('Peace table', 'peace', w.id, { cls: 'primary' }) : btn('Declare war', 'war', r.id, { cls: 'danger', off: warBlock(s, r) }));
   }
@@ -124,7 +127,7 @@ Object.assign(acts, {
   gift: (a: string) => { const no = gift(G.s, realm(a)); if (no) toast(no, 'no'); else deal(); },
   pact: (a: string) => agreed(pactOffer(G.s, realm(a)), () => swearPact(G.s, realm(a))),
   unpact: (a: string) => breakPact(G.s, realm(a)),
-  fealty: (a: string) => agreed(fealtyOffer(G.s, realm(a)), () => { const c = ruler(G.s, realm(a)); acceptFealty(G.s, realm(a)); G.who = c.id; toast(`${c.name} kneels and joins your court as a lord.`); }),
+  fealty: (a: string) => agreed(fealtyOffer(G.s, realm(a)), () => { const c = ruler(G.s, realm(a)); acceptFealty(G.s, realm(a)); toast(`${c.name} kneels. ${realm(a).name} is your vassal now.`); }),
   call: (a: string) => agreed(callAlly(G.s, realm(a)), () => doCallAlly(G.s, realm(a))),
   recruit: (a: string) => agreed(recruitOffer(G.s, chr(a)), () => doRecruit(G.s, chr(a))),
   ransom: (a: string) => doRansom(G.s, chr(a)),

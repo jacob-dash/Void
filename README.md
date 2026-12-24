@@ -22,6 +22,7 @@ it you can still leave battles to your commander. The game saves itself in the b
 | Space, + and - | Pause, speed |
 | 1 2 3 4 5 | Galaxy, Station, Court (your own people), Diplomacy (everyone else), Chronicle |
 | M, H | The whole galaxy, home |
+| B | Build ships, and rebuild what you lost |
 | G | Put the selected fleet on guard where it is, or stand it down |
 | Left click | Select. Drag pans, the wheel zooms |
 | Right click | With no fleet selected: open that world and build it up. With one selected: send it there |
@@ -36,10 +37,12 @@ F1 for the list.
 - `src/dynasty/` the strategy game. The state is one plain JSON object, there is no DOM, and it runs headless in Node.
   `sim.ts` is one day; `politics.ts` is what the other houses want; `events.ts` is every decision put to the player;
   `fronts.ts` is borders, deterrence and fleets on guard; `worlds.ts` is building,
-  fortress worlds and sieges; `houses.ts` is installing houses and client houses; `migrate.ts` brings old saves up to date.
+  fortress worlds and sieges; `houses.ts` is installing houses; `vassals.ts` is oaths, loyalty and tribute;
+  `minds.ts` is how a ruler's character shapes a war; `migrate.ts` brings old saves up to date.
 - `src/battle/` the battle: `sim/` (fixed step, headless), `render/` (WebGL2), `ui/`. Adapted from Voidline Armada.
   `setup.ts` turns a clash on the map into a battle; `finishBattle` in `dynasty/war.ts` takes the survivors back.
-- `src/ui/` the screens. `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use. `planet.ts` and `worldview.ts` are the screen of one world.
+- `src/ui/` the screens. `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use.
+  `yard.ts` is ordering ships, `crown.ts` is your realm's name and its vassals. `planet.ts` and `worldview.ts` are the screen of one world.
   Panels are HTML strings with `data-act` buttons; the maps are canvases.
 
 Ship sizes and prices exist in both layers (`dynasty/core.ts` and `battle/sim/defs.ts`). A test fails if they differ.

@@ -1,6 +1,6 @@
 // One day of the galaxy. The player's own battles and decisions stop the clock.
 
-import { held, me, realmList, seated, type State } from './core.ts';
+import { held, me, realmList, seated, vassals, type State } from './core.ts';
 import { economyTick, moveTick } from './economy.ts';
 import { storyTick, viewEvent } from './events.ts';
 import { POST_IDS } from './actions.ts';
@@ -42,7 +42,8 @@ export const GOALS: { id: string; text: string; done: (s: State) => boolean }[] 
   { id: 'wall', text: 'Galaxy: right click a border world and make it a fortress world. Marked crossings are the best places.', done: s => s.systems.some(y => y.owner === s.player && (y.plan === 'fortress' || (y.id !== me(s).seat && y.bastion >= 2))) },
   { id: 'lord', text: 'Court: put someone in each of the four council seats.', done: s => POST_IDS.every(p => seated(s, me(s), p)) },
   { id: 'person', text: 'Diplomacy: open a neighbour, read what they want, and make one deal.', done: s => s.pacts.some(p => p.includes(s.player)) || !!s.goals.deal },
-  { id: 'house', text: 'Galaxy: install a house on one of your worlds.', done: s => Object.keys(me(s).lords).length > 0 },
+  { id: 'house', text: 'Galaxy: right click a world and install a house on it, as a vassal of yours.', done: s => vassals(s, s.player).length > 0 },
+  { id: 'crown', text: 'Click the name of your realm at the top left. Is it a kingdom, an empire, a nation?', done: s => !!s.goals.named },
   { id: 'guard', text: 'Galaxy: leave a second fleet on guard at another border.', done: s => new Set(s.fleets.filter(f => f.realm === s.player && f.post >= 0).map(f => f.post)).size > 1 },
 ];
 export function goalTick(s: State): void { for (const g of GOALS) if (!s.goals[g.id] && g.done(s)) s.goals[g.id] = true; }

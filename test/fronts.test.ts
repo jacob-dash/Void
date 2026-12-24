@@ -84,13 +84,15 @@ test('a fleet on guard meets trouble next door and goes back to its post', () =>
   guardTick(s);
   assert.equal(f.path[f.path.length - 1], home);
 });
-test('losing the main fleet in a war puts the yards on emergency footing', () => {
+test('losing the main fleet puts the yards on emergency footing', () => {
   const { s } = stage();
   put(s, s.player, me(s).seat, 600);
   me(s).peak = 3000;
   assert.ok(emergency(s, me(s)));
   const cheap = wingPrice(s, me(s), 3).alloy;
   s.wars = [];
+  assert.ok(emergency(s, me(s)), 'peace is when you rebuild');
+  me(s).peak = 600;
   assert.ok(!emergency(s, me(s))); assert.ok(cheap < wingPrice(s, me(s), 3).alloy * 0.65);
 });
 test('a good marshal makes every fleet stronger', () => {

@@ -148,3 +148,9 @@ input[type=text] { font: inherit; color: var(--text); background: var(--panel-2)
 #b-help { position: absolute; right: 10px; top: 98px; width: 350px; padding: 14px; } #b-help dl { display: grid; grid-template-columns: 110px 1fr; gap: 5px 10px; } #b-help dt { color: var(--accent-2); } #b-help p { margin-top: 10px; color: var(--text-2); }
 @media (max-width: 1250px) { #top .res { gap: 9px; } #top .me small { display: none; } .b-side { width: 215px; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+.rebuild { background: var(--panel-2); border-radius: 9px; padding: 9px; } .rebuild button { width: 100%; } .rebuild small { display: block; margin-top: 6px; }
+.realmname { cursor: pointer; text-decoration: underline dotted; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .two .check { align-items: flex-start; background: var(--panel-2); padding: 9px; } .two .check.on { outline: 1px solid var(--accent); } .two small { display: block; line-height: 1.35; }
+
+.term { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 5px 0; } .term .seg { justify-content: flex-end; }
+.alert + .row { margin-top: 14px; }

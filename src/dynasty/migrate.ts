@@ -1,11 +1,30 @@
 // Brings saves from the first version up to date. The old galaxy stays its old size.
 import { garrCap } from './worlds.ts';
+import { newOath } from './vassals.ts';
 import { points, type Char, type Post, type State } from './core.ts';
 
 export function migrate(s: State): State {
   if (s.v < 2) first(s);
   if (s.v < 3) worlds(s);
+  if (s.v < 4) oaths(s);
   return s;
+}
+/** Version 4: client houses become vassals with an oath, and ships can be ordered ahead. */
+function oaths(s: State): void {
+  const all = Object.values(s.realms);
+  for (const r of all) {
+    r.orders = []; r.best = []; r.oath = null;
+    if (!r.liege) continue;
+    s.pacts = s.pacts.filter(p => !(p.includes(r.id) && p.includes(r.liege)));
+    if (r.tributeTo === r.liege) r.tributeTo = 0;
+  }
+  // A vassal of a vassal serves the one at the top.
+  for (const r of all) for (let i = 0; i < 9 && r.liege && s.realms[r.liege]?.liege; i++) r.liege = s.realms[r.liege].liege === r.id ? 0 : s.realms[r.liege].liege;
+  for (const r of all) if (r.liege) r.oath = newOath();
+  // Some old starts gave a lord's world to another house: tidy what that left behind.
+  for (const y of s.systems) if (y.lord && !s.realms[y.owner]?.lords[y.lord]) y.lord = 0;
+  for (const r of all) for (const id of Object.keys(r.lords).map(Number)) if (!s.systems.some(y => y.owner === r.id && y.lord === id)) delete r.lords[id];
+  s.v = 4;
 }
 /** Version 3: worlds that can be built up, garrisons, client houses. */
 function worlds(s: State): void {

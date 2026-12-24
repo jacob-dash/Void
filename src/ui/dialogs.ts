@@ -1,14 +1,14 @@
 // Dialogs: decisions, war, the peace table, and what comes before and after a battle.
 
 import {
-  allied, alive, enemiesOf, fullName, held, me, near, realmPower, ruler, type Goal, type Pending, type Side, type State, type War,
+  alive, enemiesOf, fullName, me, pact, vassals, near, realmPower, ruler, type Goal, type Pending, type Side, type State, type War,
 } from '../dynasty/core.ts';
 import { claims, warBlock } from '../dynasty/actions.ts';
 import { choose, viewEvent } from '../dynasty/events.ts';
 import { opinion, sum } from '../dynasty/people.ts';
 import { pretenders } from '../dynasty/houses.ts';
 import { declare, pickTerms, warGoal } from '../dynasty/politics.ts';
-import { canKneel, crossfire, favour, goalText, makePeace, noTerms, peaceReasons, sideOf, sideShips, termCost, wardFrom, withdraw, type Report, type Terms } from '../dynasty/war.ts';
+import { canKneel, spoils, turns, crossfire, favour, goalText, makePeace, noTerms, peaceReasons, sideOf, sideShips, termCost, wardFrom, withdraw, type Report, type Terms } from '../dynasty/war.ts';
 import { sidePower } from '../battle/setup.ts';
 import type { SideInfo } from '../battle/ui/hud.ts';
 import { G, acts, btn, close, esc, fig, fleetList, meter, n0, open, realmDot, signed, toast, tone, whyList } from './ctx.ts';
@@ -42,12 +42,14 @@ acts.war = a => {
   open(() => {
     if (!r.alive) return '';
     const list = claims(s, r).slice(0, 6), friends = s.pacts.filter(p => p.includes(r.id) && !p.includes(s.player)).map(p => s.realms[p[0] === r.id ? p[1] : p[0]]);
+    const sworn = [...vassals(s, r.id), ...(r.liege && r.liege !== s.player ? [s.realms[r.liege], ...vassals(s, r.liege).filter(v => v.id !== r.id)] : [])];
+    friends.push(...sworn);
     const mine = realmPower(s, s.player), theirs = realmPower(s, r.id) + friends.reduce((n, f) => n + realmPower(s, f.id), 0);
     const row = (on: boolean, act: string, b: string | number, t: string, sub: string) => `<div class="check ${on ? 'on' : ''}" data-act="${act}" data-a="${b}"><i></i><div class="grow">${t} <small>${sub}</small></div></div>`;
     return `<div class="head">${charFace(s, ruler(s, r), 72)}<div class="grow"><h2>War on ${esc(r.name)}</h2><small>Your strength ${n0(mine)}, theirs ${n0(theirs)}${friends.length ? ` with ${friends.map(f => esc(f.name)).join(', ')}` : ''}</small></div></div>
     <h3>What for?</h3>${list.map(id => { const y = s.systems[id]; return row(goal?.kind === 'claim' && goal.sys === id, 'aim', id, y.name, `${y.kind}, richness ${y.rich}${near(s, id).some(n => s.systems[n].owner === s.player) ? ', on your border' : ''}`); }).join('')}
-    ${row(goal?.kind === 'fealty', 'aim', 'fealty', 'Make them kneel', 'They keep their lands and become your lord')}
-    <p>The system you name is cheap to ask for at the peace table. Everything else costs more. ${allied(s, r.id, s.player) ? '<span class="bad">You have a pact with them. Everyone will hear that you broke it.</span>' : ''}</p>
+    ${row(goal?.kind === 'fealty', 'aim', 'fealty', 'Make them kneel', 'They keep their lands and become your vassal')}
+    <p>The system you name is cheap to ask for at the peace table. Everything else costs more. ${r.liege === s.player ? '<span class="bad">They are your vassal. Your other vassals will not forget it.</span>' : ''}${pact(s, r.id, s.player) ? '<span class="bad">You have a pact with them. Everyone will hear that you broke it.</span>' : ''}</p>
     <div class="row end">${btn('Not now', 'close')}${btn('Declare war', 'warYes', r.id, { cls: 'primary', off: goal ? '' : 'Choose a reason' })}</div>`;
   });
 };
@@ -63,7 +65,7 @@ function crownList(a: string): string {
   const s = G.s, w = s.wars.find(x => x.id === Number(a));
   if (!w) return '';
   const foe = s.realms[foeOf(s, w)], boss = ruler(s, me(s));
-  return `<h2>Who takes the chair of ${esc(foe.name)}?</h2><p>${esc(ruler(s, foe).name)} is led away to your cells. Whoever you choose rules in their place as your client: tribute, and ships in every war of yours. Their lords will not like a stranger, and a client who stops liking you walks away. One of their own blood sits more safely.</p><div class="list">${pretenders(s, foe).map(c => `<div class="item ${terms.install === c.id ? 'on' : ''}" data-act="crownPick" data-a="${c.id}">${charFace(s, c, 46)}<div class="grow"><b>${esc(fullName(s, c))}</b><small>${c.dyn === foe.dyn ? 'their own blood' : c.dyn === me(s).dyn ? 'your family' : 'your court'} · ${c.traits.join(', ')}</small></div><small>Charm ${c.skills.charm}, thinks ${signed(opinion(s, c, boss))} of you</small></div>`).join('') || '<small>Nobody fit is free. Someone of age without lands, from your court or from theirs if they like you.</small>'}</div><div class="row end">${btn('Back', 'crownPick', 0)}</div>`;
+  return `<h2>Who takes the chair of ${esc(foe.name)}?</h2><p>${esc(ruler(s, foe).name)} is led away to your cells. Whoever you choose rules in their place as your vassal: tribute, and ships in your wars. Their lords will not like a stranger, and a vassal who stops liking you may leave. One of their own blood sits more safely.</p><div class="list">${pretenders(s, foe).map(c => `<div class="item ${terms.install === c.id ? 'on' : ''}" data-act="crownPick" data-a="${c.id}">${charFace(s, c, 46)}<div class="grow"><b>${esc(fullName(s, c))}</b><small>${c.dyn === foe.dyn ? 'their own blood' : c.dyn === me(s).dyn ? 'your family' : 'your court'} · ${c.traits.join(', ')}</small></div><small>Charm ${c.skills.charm}, thinks ${signed(opinion(s, c, boss))} of you</small></div>`).join('') || '<small>Nobody fit is free. Someone of age without lands, from your court or from theirs if they like you.</small>'}</div><div class="row end">${btn('Back', 'crownPick', 0)}</div>`;
 }
 acts.crown = () => { if (terms.install) terms.install = 0; else crown = true; };
 acts.crownPick = a => { terms.install = Number(a); if (terms.install) terms.kneel = false; crown = false; };
@@ -79,14 +81,14 @@ acts.peace = a => {
     const why = peaceReasons(s, w, s.player, foe.id, terms), t = sum(why), ok = t >= 0;
     const row = (on: boolean, act: string, x: string | number, text: string, cost: number, off = '') => `<div class="check ${on ? 'on' : ''} ${off ? 'off' : ''}" ${off ? '' : `data-act="${act}" data-a="${x}"`}><i></i><div class="grow">${text}${off ? ` <small>${off}</small>` : ''}</div><b class="num">${cost}</b></div>`;
     const cost = (k: Partial<Terms>) => termCost(s, w, { ...noTerms(), ...k });
-    const lands = held(s, foe.id).filter(y => y.id !== foe.seat).sort((p, q) => cost({ systems: [p.id] }) - cost({ systems: [q.id] }));
+    const lands = spoils(s, w, foe.id).sort((p, q) => cost({ systems: [p.id] }) - cost({ systems: [q.id] }));
     const ward = wardFrom(s, foe), theirs = v < 0 ? pickTerms(s, w, foe.id, s.player) : null;
     const wants = theirs ? [...theirs.systems.map(id => s.systems[id].name), theirs.gold ? 'credits' : '', theirs.tribute ? 'five years of tribute' : '', theirs.ward ? 'a ward from your family' : ''].filter(Boolean).join(', ') || 'nothing, just an end to it' : '';
     return `<div class="head">${charFace(s, b, 76)}<div class="grow"><h2>Peace with ${esc(foe.name)}</h2><small>${esc(fullName(s, b))}. This war is ${esc(goalText(s, w))} and stands at <b class="${tone(v)}">${signed(v)}</b>.</small></div></div>
-    <div class="versus"><div><h3>You ask for</h3><div class="list">${terms.kneel ? '' : lands.map(y => row(terms.systems.includes(y.id), 'askSys', y.id, `${y.name} <small>${y.kind}${y.occ ? ', occupied' : ''}</small>`, cost({ systems: [y.id] }))).join('')}
+    <div class="versus"><div><h3>You ask for</h3><div class="list">${terms.kneel ? '' : lands.map(y => row(terms.systems.includes(y.id), 'askSys', y.id, `${y.name} <small>${turns(s, y.id) ? `${esc(turns(s, y.id)!.name)} becomes your vassal` : y.owner !== foe.id ? `held by ${esc(s.realms[y.owner].name)}` : y.kind}${y.occ ? ', occupied' : ''}</small>`, cost({ systems: [y.id] }))).join('')}
       ${row(terms.gold, 'askFor', 'gold', 'Reparations', 10)}${row(terms.tribute, 'askFor', 'tribute', 'Tribute for five years', 12)}${row(terms.ward, 'askFor', 'ward', ward ? `${esc(ward.name)} as a ward` : 'A ward', 14, ward ? '' : 'nobody to send')}
       ${row(!!terms.install, 'crown', '', terms.install ? `${esc(fullName(s, s.chars[terms.install]))} takes their chair` : 'Put your own candidate in their chair', 36, w.goal.kind === 'league' ? 'not in a League war' : '')}
-      ${row(terms.kneel, 'askFor', 'kneel', 'Kneel to you', 45, canKneel(s, s.player, foe.id) ? '' : 'still too strong')}</div><small>A ward is a hostage. While you hold one, they will not attack you.</small></div>
+      ${row(terms.kneel, 'askFor', 'kneel', 'Become your vassal', 45, canKneel(s, s.player, foe.id) ? '' : 'still too strong')}</div><small>A ward is a hostage. While you hold one, they will not attack you.</small></div>
     <div><h3>Will ${esc(b.name)} sign?</h3>${whyList(why)}<div class="kv" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><b>${ok ? 'Yes' : 'No'}</b><b class="${tone(t)}">${signed(t)}</b></div>${ok && v > 30 && termCost(s, w, terms) < v * 0.4 ? '<small class="ok">Asking for so little will be remembered as mercy.</small>' : ''}</div></div>
     ${theirs ? `<div class="alert bad wrap" data-act="yield" data-a="${w.id}">They would stop now for: ${esc(wants)}. Click to accept.</div>` : ''}
     <div class="row end wrap">${btn('Keep fighting', 'close')}${btn('Sign', 'sign', w.id, { cls: 'primary', off: ok ? '' : 'They would refuse' })}</div>`;
@@ -138,5 +140,5 @@ export function reportModal(s: State, a: After): void {
     ${a.lost.length ? `<p>${esc(a.lost.join(', '))} from your station did not come home. Their friends will take it hard.</p>` : ''}
     ${r.loot ? `<p>Your crews strip the wrecks: ${r.loot} credits and ${Math.round(r.loot * 0.4)} alloy.</p>` : ''}
     ${w ? `<p>The war with ${esc(foe.name)} now stands at <b class="${tone(v)}">${signed(v)}</b> (${signed(r.won ? r.score : -r.score)} from this battle). ${r.won ? `${esc(ruler(s, foe).name)} thinks of you at ${signed(opinion(s, ruler(s, foe), ruler(s, me(s))))}.` : 'Your survivors are falling back.'}</p>` : foe.reaver && r.won && s.systems[r.sys].owner !== s.player ? '<p>Hold the system for 6 days to claim it.</p>' : ''}
-    <div class="row end">${w && enemiesOf(s, s.player).length ? btn('Peace table', 'peace', w.id) : ''}${btn('Continue', 'close', '', { cls: 'primary' })}</div>`, '', true);
+    <div class="row end">${r.won ? '' : btn('Rebuild the fleet', 'yard')}${w && enemiesOf(s, s.player).length ? btn('Peace table', 'peace', w.id) : ''}${btn('Continue', 'close', '', { cls: 'primary' })}</div>`, '', true);
 }

@@ -1,12 +1,12 @@
 // Fortress worlds, building, supply on home ground, and installing houses.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fleetPower, held, hostile, jumps, me, near, points, realmList, ruler, warBetween, type State } from '../src/dynasty/core.ts';
+import { fleetPower, held, hostile, jumps, me, near, points, realmList, ruler, vassals, warBetween, type State } from '../src/dynasty/core.ts';
 import { develop } from '../src/dynasty/actions.ts';
 import { problems } from '../src/dynasty/check.ts';
 import { fleetPath, haulersNeeded, moveTick } from '../src/dynasty/economy.ts';
 import { buildWings, makeFleet, newState } from '../src/dynasty/gen.ts';
-import { clients, freeBlock, hopefuls, installNew, installInvited, invitees, pretenders, setFree } from '../src/dynasty/houses.ts';
+import { freeBlock, hopefuls, installNew, installInvited, invitees, pretenders, setFree } from '../src/dynasty/houses.ts';
 import { heirs } from '../src/dynasty/people.ts';
 import { tick } from '../src/dynasty/sim.ts';
 import { autoResolve, battleTick, finishBattle, makePeace, noTerms, siegeTick, startWar } from '../src/dynasty/war.ts';
@@ -159,12 +159,12 @@ test('relatives of other houses can be invited to hold land', () => {
   }
   assert.ok(n > 2);
 });
-test('a lord set free rules as a client and stands with us in war', () => {
+test('a lord raised to vassal stands with us in war', () => {
   const s = newState({ seed: 5, size: 'small' }), id = Object.keys(me(s).lords).map(Number)[0], c = s.chars[id];
   for (const m of [1, 2, 3]) c.mem.push({ who: me(s).ruler, dyn: me(s).dyn, v: 40 - m, text: 'test', until: s.day + 9999, from: s.day } as never);
   assert.equal(freeBlock(s, id), '');
   const n = setFree(s, id)!;
-  assert.equal(n.liege, s.player); assert.equal(clients(s, s.player).length, 1);
+  assert.equal(n.liege, s.player); assert.equal(vassals(s, s.player).length, 1);
   const foe = realmList(s).find(r => r.id !== s.player && r.id !== n.id && !s.pacts.some(p => p.includes(r.id)))!;
   startWar(s, foe.id, s.player, { kind: 'fealty' });
   assert.ok(hostile(s, n.id, foe.id));

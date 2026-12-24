@@ -62,7 +62,7 @@ Instead a second big fleet does things the first cannot:
    second fleet is what finishes a war.
 4. **A lost battle is not a lost war.** Another fleet within two jumps covers the retreat and saves 40% of what would
    have been lost.
-5. **Emergency footing.** At war with less than half your best strength, wings cost 40% less and build twice as fast.
+5. **Emergency footing.** With less than half your best strength, at war or at peace, wings cost 40% less and build twice as fast.
 6. **Raiders** only go where no fleet is within three jumps, and lords trust a ruler whose fleet they can see.
 
 To keep this from being a chore, a fleet can be put **on guard**: it answers trouble within two jumps if it can win, and
@@ -71,6 +71,15 @@ goes back. The other houses split, guard and combine their fleets by the same ru
 Measured with bots, not people: over 60 years a realm that keeps one stack holds about a quarter less of the galaxy than
 the same realm with several fleets. If the main fleet dies mid-war, four years later the one-stack realm is at 83% of its
 strength and the other is back to 100% (`scripts/lostfleet.ts`, 40 galaxies). No realm was destroyed in either case.
+
+## Getting a fleet back
+
+After a loss the map says so, and one button orders everything you lost. Nothing in that dialog is greyed out for want of
+alloy: wings go on order and are paid for one by one as alloy and credits come in. No shipyard means slower, by hand. Nobody
+to spare means a hired crew for a little more money. While ships are on order, fortress plans leave the alloy alone.
+
+Measured on four new games with the whole fleet gone on day three and nobody playing: 45 to 60% of the strength is back after
+30 days, and all of it after 110 to 200 (a year is 120 days). The slowest run seen took 287, held up by ore and credits.
 
 ## Worlds and walls
 
@@ -96,9 +105,35 @@ a high wall right and stay away from it early on; long sieges come later, when f
 
 - On any world you run: a new family raised from nothing, your own relatives, officers, lords you already have, prisoners
   who will turn, or relatives of other rulers. You see who builds what before you choose.
-- **Free house:** a loyal lord leaves with their worlds and rules as your client. Tribute, and ships in every war of yours.
-- **At the peace table:** put your own candidate in the beaten ruler's chair.
-- A client who comes to dislike you walks away. Taking someone from your own family founds a branch that inherits separately.
+- You choose what they become. A **vassal** is a realm of its own under your crown. A **lord** runs the world, but it stays yours.
+- Giving away a world gives away what it makes: they pay in credits. The dialog warns when it is your main source of something.
+
+## Your crown and its vassals
+
+Your realm has a name you choose (Kingdom, Empire, Nation, anything), and one border goes round all of it on the map. Vassals
+keep their own name and colour inside that border.
+
+- **They are really their own.** A vassal builds, orders ships, marries, keeps a court and leads their own fleet. You can ask for
+  a plan or pay for a building there, no more.
+- **The oath has three terms:** how much tribute, whether they fight when you are attacked, always or never, and whether they may
+  start wars of their own. Every term moves their loyalty, and the card lists each reason.
+- **An unhappy vassal** starts looking for a way out, comes to you with a demand, and leaves if refused, as a war if need be. Kept
+  happy, they send ships, come to your wars, and may agree to become a lord in your own realm.
+- **Ways to get one:** install a house, raise a lord, make a beaten ruler kneel at the peace table, or ask a friendly small house.
+- **Attack a vassal and you face the liege.** That holds for everybody, so look at who stands behind a small house.
+- A relative on a throne founds a branch: same name, own line, own interests.
+
+## People at war
+
+Whether a ruler stays behind a wall or walks out is a matter of who they are and how things stand. Traits, skills, what they
+want, their purse, recent losses and tired crews give every ruler a nature, shown on their page in Diplomacy.
+
+- **The careful** count the fleets next door, sit behind their best fortress while outnumbered, and come out once the enemy is broken.
+- **The daring** accept worse odds. **The reckless**, above all the proud and rich, do not look at what else is nearby. That makes bait work: a weak
+  target with a strong fleet one jump behind it.
+- Circumstances move people. A long war or a lost fleet makes most people careful (the wrathful get worse), and a full purse makes the proud bolder.
+
+In the test for this, eight of nine rash rulers took the bait, and no wise ruler left the wall.
 
 ## Economy and logistics without tech
 
@@ -139,8 +174,8 @@ There is **no cooldown on conquest anywhere**. You may declare war the day after
 
 ## What replaces mopping up
 
-- **Small houses kneel.** A house reduced to a scrap next to a giant asks for protection. Accept and it joins as a
-  lord with its family, its grudges and its old name, so it becomes a future character instead of a chore.
+- **Small houses kneel.** A house reduced to a scrap next to a giant asks for protection. Accept and it becomes a
+  vassal with its family, its grudges and its old name, so it becomes a future character instead of a chore.
 - A beaten house can be made to kneel at the peace table for the same reason.
 - No war ever requires occupying everything.
 
@@ -187,7 +222,7 @@ the map shows houses and not systems.
 6. **All acceptance rules are visible and certain.** Crusader Kings hides more. Certain is less dramatic but never
    feels cheap.
 7. **No aliens, faith or culture yet.** Human houses only.
-8. **Clients do not count towards your size** when the others weigh a League. It makes handing out thrones a real way to grow.
+8. **Vassals count for half** when the others weigh a League. Growing through vassals is safer than through conquest, not free.
 9. **Rebels want independence**, never your throne.
 10. **Crossfire stops at two extra directions (+20%)**, so splitting is worth it but five tiny fleets are not a trick.
 11. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.

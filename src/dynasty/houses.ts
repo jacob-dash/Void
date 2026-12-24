@@ -1,11 +1,12 @@
 // Putting other houses in place: new families raised to a world of their own, relatives of
-// friendly rulers invited over, a lord set free as a client house, or your candidate on a beaten throne.
+// friendly rulers invited over, a lord raised to vassal, or your candidate on a beaten throne.
 
 import {
   YEAR, adult, clamp, fullName, has, hostile, isLord, isRuler, log, me, int, ruler, type Char, type Plan, type Realm, type Skill, type State,
 } from './core.ts';
 import { birth, children, court, loyalty, makeChar, marry, newDyn, newMinorDyn, opinion, remember, single, type Reason } from './people.ts';
-import { release, secede } from './war.ts';
+import { release } from './war.ts';
+import { bind, makeVassal } from './vassals.ts';
 import type { Offer } from './actions.ts';
 import { grant } from './politics.ts';
 
@@ -86,7 +87,7 @@ export function installInvited(s: State, sys: number, c: Char): void {
   log(s, 'realm', `${fullName(s, c)} of ${home.name} comes to hold ${s.systems[sys].name} for you.`, true);
 }
 
-/** Why a lord cannot be set up as a house of their own, sworn to you ('' = can). */
+/** Why a lord cannot be made a vassal, with a realm of their own under your crown ('' = can). */
 export function freeBlock(s: State, id: number): string {
   const r = me(s);
   if (!r.lords[id]) return 'Not one of your lords';
@@ -94,25 +95,8 @@ export function freeBlock(s: State, id: number): string {
   if (r.lords[id].plot > 20) return 'They are plotting';
   return s.systems.some(y => y.lord === id && y.occ) ? 'Their land is occupied' : '';
 }
-/** They leave your court, keep their worlds, pay tribute and fight beside you. */
-export function setFree(s: State, id: number): Realm | null {
-  const r = me(s), c = s.chars[id], n = secede(s, r, [id], false, true);
-  if (!n) return null;
-  bind(s, n, r);
-  remember(s, c, ruler(s, r), 30, 'Made us a house in our own right', 25, true);
-  return n;
-}
-export function bind(s: State, client: Realm, liege: Realm): void {
-  client.liege = liege.id;
-  client.tributeTo = liege.id;
-  client.tributeUntil = s.day + 500 * YEAR;
-  if (!s.pacts.some(p => p.includes(client.id) && p.includes(liege.id))) s.pacts.push([liege.id, client.id]);
-}
-export function unbind(s: State, client: Realm): void {
-  if (client.tributeTo === client.liege) client.tributeTo = 0;
-  s.pacts = s.pacts.filter(p => !(p.includes(client.id) && p.includes(client.liege)));
-  client.liege = 0;
-}
+/** They leave your court, keep their worlds, and rule under you. */
+export const setFree = (s: State, id: number): Realm | null => (freeBlock(s, id) ? null : makeVassal(s, id));
 
 /** Who you could put on a beaten house's throne. */
 export function pretenders(s: State, loser: Realm): Char[] {
@@ -123,7 +107,7 @@ export function pretenders(s: State, loser: Realm): Char[] {
   const v = (c: Char) => (c.dyn === loser.dyn ? 20 : c.dyn === r.dyn ? 12 : 0) + opinion(s, c, boss) * 0.3 + c.skills.charm + c.skills.steward;
   return [...new Set([...theirs, ...ours])].sort((a, b) => v(b) - v(a)).slice(0, 8);
 }
-/** The winner's candidate takes the loser's chair and rules as a client; the old ruler is led away. */
+/** The winner's candidate takes the loser's chair and rules as a vassal; the old ruler is led away. */
 export function installRuler(s: State, lr: Realm, wr: Realm, c: Char): void {
   const old = ruler(s, lr), boss = ruler(s, wr), own = c.dyn === lr.dyn, seat = s.systems[lr.seat].name;
   if (c.heldBy) release(s, c);
@@ -149,4 +133,3 @@ export function installRuler(s: State, lr: Realm, wr: Realm, c: Char): void {
   wr.renown += 6;
   log(s, 'realm', `${wr.name} puts ${fullName(s, c)} in the chair at ${seat}. ${fullName(s, old)} is led away.`, wr.id === s.player || lr.id === s.player);
 }
-export const clients = (s: State, r: number) => Object.values(s.realms).filter(x => x.alive && x.liege === r);

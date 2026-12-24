@@ -114,6 +114,18 @@ export interface Sys {
   sector: number;
 }
 
+export interface Oath {
+  /** 0 light, 1 fair, 2 heavy. */
+  tax: number;
+  /** 0 none, 1 when the crown is attacked, 2 every war. */
+  duty: number;
+  /** May they start wars of their own? */
+  wars: boolean;
+  /** 0-100, how far along they are with leaving. */
+  plot: number;
+  asked: number;
+}
+
 export interface Realm {
   id: number;
   dyn: number;
@@ -141,8 +153,14 @@ export interface Realm {
   /** Realm we pay tribute to and until which day. */
   tributeTo: number;
   tributeUntil: number;
-  /** Realm this one is sworn to as a client house (0 = its own master). */
+  /** Realm whose vassal this is (0 = its own master). A vassal has no vassals. */
   liege: number;
+  /** What a vassal owes its liege (null for a free realm). */
+  oath: Oath | null;
+  /** Wings ordered but not paid for yet, first in line first. Player only. */
+  orders: number[];
+  /** Wings per class at the realm's strongest, so a lost fleet can be ordered again. Player only. */
+  best: number[];
   /** World with a naval base where new wings gather (-1 = at home). */
   rally: number;
   /** Buy haulers without being asked. */
@@ -409,7 +427,13 @@ export function hostile(s: State, a: number, b: number): boolean {
   return !!warBetween(s, a, b);
 }
 export const warsOf = (s: State, r: number) => s.wars.filter(w => w.att.includes(r) || w.def.includes(r));
-export const allied = (s: State, a: number, b: number) => s.pacts.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+export const pact = (s: State, a: number, b: number) => s.pacts.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+/** The free realm at the top: a vassal's liege, or the realm itself. */
+export const crown = (s: State, r: number) => s.realms[r]?.liege || r;
+export const vassals = (s: State, r: number) => Object.values(s.realms).filter(x => x.alive && x.liege === r);
+export const sameCrown = (s: State, a: number, b: number) => a !== b && a > 0 && b > 0 && crown(s, a) === crown(s, b);
+/** Friends: sworn by a pact, or under one crown. */
+export const allied = (s: State, a: number, b: number) => sameCrown(s, a, b) || pact(s, a, b);
 export function enemiesOf(s: State, r: number): number[] {
   const out = new Set<number>();
   for (const w of s.wars) {
