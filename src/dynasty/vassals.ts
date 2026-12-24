@@ -51,7 +51,8 @@ export function bind(s: State, v: Realm, to: Realm): void {
   v.liege = top.id; v.oath = newOath(s.day); v.tributeTo = 0; v.bloc = null;
   trim(s, v, top);
   if (top.id !== s.player || s.autopilot) v.oath.wars = true;
-  s.pacts = s.pacts.filter(p => crown(s, p[0]) !== crown(s, p[1]));
+  // The crown speaks for them now: pacts of their own are over.
+  s.pacts = s.pacts.filter(p => crown(s, p[0]) !== crown(s, p[1]) && !p.includes(v.id));
   if (s.deals) s.deals = s.deals.filter(d => crown(s, d.a) !== crown(s, d.b));
   // Nobody under one crown fights each other.
   for (const w of s.wars.slice()) for (const x of under(s, crown(s, top.id))) {

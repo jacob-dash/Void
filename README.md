@@ -42,7 +42,7 @@ F1 for the list.
   fortress worlds and sieges; `houses.ts` is installing houses; `vassals.ts` is oaths, loyalty and tribute;
   `compact.ts` is what happens above one oath: how many a crown can keep, integration, vassals banding together;
   `law.ts` is institutions; `claims.ts` is claimants and wars for a throne; `school.ts` is what skills do and teaching;
-  `deals.ts` is treaties, guarantees, buying worlds, stirring trouble and sending a vassal to war;
+  `pacts.ts` is what makes and breaks a pact and what a crown's word means for its vassals; `deals.ts` is treaties, guarantees, buying worlds, stirring trouble and sending a vassal to war;
   `trade.ts` is trade roads, tolls and shut gates;
   `auto.ts` is auto build for the player's realm;
   `minds.ts` is how a ruler's character shapes a war; `migrate.ts` brings old saves up to date.
@@ -67,6 +67,7 @@ node --experimental-strip-types scripts/vassals.ts 5 40   many vassals, a few, o
 node --experimental-strip-types scripts/blobs.ts 2000 2  one-class fleets (titans, dreadnoughts...) against mixed ones, corners included
 node --experimental-strip-types scripts/blobs.ts 2000 4 alloy   the same, for the same alloy instead of the same strength
 node --experimental-strip-types scripts/stacks.ts 2 40   how many enemy fleets, and how small, are inside a realm at war
+node --experimental-strip-types scripts/friends.ts 6 24   a bot that befriends everybody and attacks the weakest: how far does it get?
 node --experimental-strip-types scripts/tree.ts 2 60   do claims, vassals of vassals and institutions come up by themselves?
 npm run autobuild                     what auto build does for a player who only answers battles
 npm run build                         typecheck and bundle

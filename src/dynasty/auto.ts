@@ -1,12 +1,12 @@
 // Auto build for the player's realm: worlds, ships and station rooms, each switched on by itself.
 // It does nothing the player could not do by hand, at the same prices, and always leaves a reserve.
 
-import { CLS_NAME, TITAN, WING_COST, direct, enemiesOf, fullName, grip, held, log, near, type Module, type Plan, type Realm, type State, type Sys } from './core.ts';
+import { CLS_NAME, TITAN, WING_COST, direct, enemiesOf, fullName, grip, held, log, type Module, type Realm, type State, type Sys } from './core.ts';
 import { haulersNeeded, queueWing, storeCap, wingPrice } from './economy.ts';
 import { wantedClass } from './gen.ts';
 import { appoint } from './politics.ts';
 import { GRID_H, GRID_W, MODS, aboard, beds, berths, canPlace, doneMods, output, power, touching } from './station.ts';
-import { BUILD, FORT, RESERVE, buildBlock, buildCost, nextStep, shields, startBuild } from './worlds.ts';
+import { BUILD, FORT, RESERVE, buildBlock, buildCost, nextStep, purpose, selfBuilt, startBuild } from './worlds.ts';
 
 export type Kind = 'worlds' | 'ships' | 'rooms';
 export const KINDS: Kind[] = ['worlds', 'ships', 'rooms'];
@@ -19,16 +19,12 @@ const idle = (text: string): Step => ({ text, alloy: 0, credits: 0 });
 
 // ---- Worlds ------------------------------------------------------------------
 
-/** What a world is good for if the player has not said: walls where they shut land off, a port where lanes meet, else works. */
-export function purpose(s: State, y: Sys): Exclude<Plan, ''> {
-  if (y.plan) return y.plan;
-  return y.id !== s.realms[y.owner]?.seat && shields(s, y.owner, y.id).length > (y.hold ? 0 : 1) ? 'fortress' : near(s, y.id).length >= 4 ? 'hub' : 'industry';
-}
+export { purpose };
 function worldStep(s: State, r: Realm): Step {
   let best: { y: Sys; k: NonNullable<ReturnType<typeof nextStep>>; v: number } | null = null, busy = 0;
   for (const y of direct(s, r.id)) {
     if (y.job) { busy++; continue; }
-    if (y.occ || y.siege) continue;
+    if (y.occ || y.siege || !selfBuilt(s, y)) continue;
     const plan = purpose(s, y), k = nextStep(s, y, plan);
     if (!k || buildBlock(s, r, y, k, true)) continue;
     const c = buildCost(y, k);

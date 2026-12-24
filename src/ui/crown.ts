@@ -3,6 +3,8 @@
 import { YEAR, held, me, realmPower, ruler, sameCrown, vassals, type Realm, type State } from '../dynasty/core.ts';
 import { CHARTER_YEARS, blocName, blocRatio, charter, crowded, crownReach, grantCharter, mergeBlock, mergeCost, mergeRate, overReach, splitBloc, splitCost, standing, startMerge } from '../dynasty/compact.ts';
 import { LAWS, found, foundBlock, foundCost, growth, level } from '../dynasty/law.ts';
+import { callOff, ownWars } from '../dynasty/pacts.ts';
+import { goalText } from '../dynasty/war.ts';
 import { urgeBox } from './affairs.ts';
 import { TRIBUTE, WISH, holdMax, patrons, place, fealty, letGo, oathReasons, setOath, shipsOffer, vassalWish } from '../dynasty/vassals.ts';
 import { G, acts, ask, btn, close, esc, meter, n0, open, realmDot, signed, tip, toast, tone, whyList, the } from './ctx.ts';
@@ -87,7 +89,8 @@ export function oathCard(s: State, v: Realm): string {
   <div class="term"><small>Tribute</small>${pick('tax', o.tax, ['Light', 'Fair', 'Heavy'], TRIBUTE.map(t => `${Math.round(t * 100)}% of everything they make, in credits`))}
   ${o.dues < full - 0.005 ? `<small class="warn"${tip('Above 35% of your strength a vassal starts to hold tribute back. That is why they arm.')}>${strong > 0.35 ? `They are ${n0(strong * 100)}% as strong as you` : 'You have more oaths than you can keep'}, so only ${n0(o.dues * 100)}% arrives.</small>` : ''}
   </div><div class="term"><small>Fights for you</small>${pick('duty', o.duty, ['Never', 'When attacked', 'Always'], ['They stay home when you are at war.', 'They come when somebody attacks you.', 'They come to every war of yours, also the ones you start.'])}
-  </div><div class="term"><small>Wars of their own</small>${pick('wars', Number(o.wars), ['Forbidden', 'Allowed'], ['They ask you first, and the answer is no.', 'They may attack others and keep what they win. You are not dragged in.'])}</div>
+  </div><div class="term"><small>Wars of their own</small>${pick('wars', Number(o.wars), ['Forbidden', 'Allowed'], ['They ask you first, and the answer is no.', 'They may attack others and keep what they win. You are not dragged in. They never attack a house you have a pact with, one you guarantee, or one you marked as off limits.'])}</div>
+  ${ownWars(s, v).map(w => `<div class="alert bad" style="cursor:default">At war with ${w.def.map(d => esc(s.realms[d].name)).join(', ')}, ${esc(goalText(s, w))}.<div class="row">${btn('Call them off', 'callOff', v.id, { cls: 'mini', tip: 'The war ends as if nothing had happened. They will hold it against you for some years (-14).' })}</div></div>`).join('')}
   <p class="soft wrap">What would help most: ${WISH[vassalWish(s, v)]}. Asking for more than before costs you some goodwill.</p>
   ${urgeBox(s, v)}
   ${patrons(s, v).length ? `<h3${tip('They answer to that vassal from now on, who answers to you. It frees an oath, and part of their tribute still reaches you. The one who gets them is pleased, the one handed over is not.')}>Put them under another vassal</h3><div class="row wrap">${patrons(s, v).map(x => btn(esc(x.name), 'putUnder', v.id, { b: x.id, cls: 'mini' })).join('')}</div>` : ''}
@@ -99,6 +102,7 @@ export function oathCard(s: State, v: Realm): string {
 export const own = (s: State, id: number) => id === s.player || sameCrown(s, id, s.player);
 
 Object.assign(acts, {
+  callOff: (a: string) => { const v = G.s.realms[Number(a)]; if (v?.liege === G.s.player && callOff(G.s, v)) toast(`${v.name} breaks off its war.`); },
   oath: (a: string, b: string) => { const [id, k] = a.split(':'), v = G.s.realms[Number(id)]; if (v?.liege === G.s.player) setOath(G.s, v, k as 'tax' | 'duty' | 'wars', Number(b)); },
   mergeGo: (a: string) => { const v = G.s.realms[Number(a)]; if (v?.liege === G.s.player) { const no = startMerge(G.s, v); toast(no || `${ruler(G.s, v).name} will be drawn into your realm.`, no ? 'no' : ''); } },
   mergeStop: (a: string) => { const v = G.s.realms[Number(a)]; if (v?.liege === G.s.player && v.oath) v.oath.merge = -1; },

@@ -8,7 +8,7 @@ import { HOLDS } from '../dynasty/gen.ts';
 import { LAWS, foundBlock, level } from '../dynasty/law.ts';
 import { buyRow } from './affairs.ts';
 import { BUILD, FORT, PLAN, covered, garrCap, gate, maxOf, zoneOf, reach, sealed, shield, shields, siegeForecast } from '../dynasty/worlds.ts';
-import { GIVES, KIND, fortName, richText, siegeText } from './planet.ts';
+import { GIVES, KIND, fortName, richText, siegeText, worldRows } from './planet.ts';
 import { GUARD, front, fronts, type Front } from '../dynasty/fronts.ts';
 import { buyHauler, buyModule, command, halve, haulerBlock, lacks, scrapModule, split } from '../dynasty/actions.ts';
 import {
@@ -28,6 +28,7 @@ import { own, vassalList } from './crown.ts';
 import { TOLLS, controls, joined, passing, setToll, strangers, tradeIncome } from '../dynasty/trade.ts';
 import { blocName, crownReach, overReach } from '../dynasty/compact.ts';
 import { fealty } from '../dynasty/vassals.ts';
+import { LAPSE, pactHolds, pactReasons, pactsOf } from '../dynasty/pacts.ts';
 
 const foeOf = (s: State, id: number) => { const r = s.realms[shield(s, s.player, id).foe]; return r ? `, as seen from ${esc(r.name)}` : ''; };
 /** The nearest place where this fleet can fill up: own ground, or a naval base. */
@@ -71,6 +72,7 @@ function alerts(s: State): string {
   const now = strength(s), lost = lostWings(s, r).reduce((a, b) => a + b, 0);
   if (lost && now < r.peak * 0.7) add(now < r.peak * 0.4 ? 'bad' : '', `Your fleet is at ${n0((100 * now) / r.peak)}% of its best. Click to rebuild it.`, 'yard', '', 'Order everything you lost at once. It is built wing by wing as alloy comes in.');
   if (r.bloc) add(r.bloc.heat > 60 ? 'bad' : '', `${r.bloc.members.length} vassals stand together: the ${esc(blocName(s, r))}`, 'screen', 'court', 'Together they can demand a charter, or all leave at once. Buy the leader off, ease their oaths, or give them what they want.');
+  for (const id of pactsOf(s, r.id)) { const o = s.realms[id], v = pactHolds(s, o); if (v < LAPSE) add('', `${esc(o.name)} is looking for a way out of your pact`, 'realm', id, whyList(pactReasons(s, o))); }
   if (overReach(s, r)) add('', `${vassals(s, r.id).length} vassals, but you can only keep ${crownReach(s, r)} oaths`, 'screen', 'court', 'Every one too many makes all of them less loyal. Integrate one, release one, or grow your own realm.');
   const shut = s.trade.routes.filter(x => x.cut >= 0 && [x.a, x.b].some(e => s.systems[e].owner === r.id));
   if (shut.length) { const y = s.systems[shut[0].cut]; add('', `${shut.length} of your trade roads ${shut.length > 1 ? 'are' : 'is'} cut, at ${y.name}`, 'sys', y.id, 'A shut gate or an enemy fleet is in the way. Open it by war, by a pact, or call a coalition with the others it hurts.'); }
@@ -265,9 +267,10 @@ export function hoverTip(s: State, id: number, path: number[] | null): string {
 
 export function stationLeft(s: State): string {
   const r = me(s), tab = (id: string, n: string) => btn(n, 'tab', id, { cls: G.tab === id ? 'on' : '' });
-  let h = `<div class="row" style="margin-bottom:10px">${tab('rooms', 'Rooms')}${tab('ships', 'Ships')}${tab('people', 'People')}</div>`;
+  let h = `<div class="row" style="margin-bottom:10px">${tab('rooms', 'Rooms')}${tab('ships', 'Ships')}${tab('people', 'People')}${tab('worlds', 'Worlds')}</div>`;
+  if (G.tab === 'worlds') return h + worldRows(s);
   if (G.tab === 'rooms') {
-    h += `${autoRow(s, 'rooms', 'Build rooms by itself')}<h3>Rooms</h3>`;
+    h += `${autoRow(s, 'rooms', 'Build rooms by itself')}<h3>Rooms of ${esc(s.systems[r.seat].name)}, your home</h3>`;
     h += Object.entries(MODS).filter(([k]) => k !== 'hall').map(([k, d]) => {
       const no = lacks(r, d);
       return `<div class="build ${G.mod === -1 && placing.kind === k ? 'on' : ''} ${no ? 'off' : ''}" data-act="place" data-a="${k}"${tip(`${d.blurb}<br><span class="soft">${d.w}x${d.h}, ${d.days} days${d.jobs ? `, ${d.jobs} jobs` : ''}${d.power > 0 ? `, uses ${d.power} power` : ''}</span>${no ? `<br><span class="bad">${no}</span>` : ''}`)}><span class="sw" style="--c:${d.color}"></span><div>${d.name}</div><small class="num">${d.alloy} al ${d.credits} cr</small></div>`;

@@ -125,6 +125,9 @@ leaves 40 alloy and 30 credits, and waits while the player has ships on order. P
 other worlds get walls where a gate would shut land off, a port where four or more lanes meet, works everywhere else. It saves for
 one thing at a time: ships first when the fleet is thin or there is a war, otherwise rooms, worlds, then ships.
 
+**Every world has a switch of its own,** on its screen and in a list under Station, Worlds. The switch for all worlds is only the default, and pressing it clears the others.
+Rooms, crews and haulers exist only at home.
+
 Two more switches are on Court. **Appoint governors by itself**: when you hold more worlds than you can run, the farthest goes to a content
 governor next door or to the best person free. **Find teachers by itself**: once a year, for everyone of the family who is learning nothing.
 
@@ -218,6 +221,29 @@ Every time a chair changes hands somebody else had a right to it: an older child
   would like them. Name a different heir there.
 - **Teaching.** Everyone of the family from 6 to 30 can learn one skill from one teacher. They learn up to about what the teacher knows, a
   better teacher is faster, and one teacher takes three pupils. An academy makes it half as fast again.
+
+## Pacts
+
+A pact means: attack one, fight both. It used to take a few gifts, so one realm could swear to everybody around it and take the rest one at a time. Now:
+
+- **There has to be a reason:** a common enemy, somebody big who lives next to both, a marriage, a League. Liking alone is not enough.
+- **Two at most,** for everybody. Each one you hold makes the next harder to get and the others weaker.
+- **They look at what you are.** A little stronger is worth having. Twice as strong is what they are afraid of. Every war of conquest past the first in eight years counts
+  against you.
+- **It lasts as long as its reasons.** The list is on the ruler's page. Below -5 they look for a way out, and the map tells you.
+- **A friend of both sides** comes for the one who was attacked, unless they like the attacker far better. The war dialog says who will do what before you declare.
+- **The small stand together.** Houses next to the same giant swear pacts with each other. When it starts its second war in a few years, those who could be next may come
+  to the victim's help without any pact.
+- **A crown's word binds its vassals.** They never attack a house you have a pact with or guarantee, nor one you marked as off limits, and those leave them alone too.
+  Swearing a pact ends a war your vassal has with that house. You can call a vassal off any war it began, which it holds against you for some years.
+
+Measured with a bot that sends gifts, asks every neighbour for a pact each month and attacks the weakest every four years (`scripts/friends.ts 6 24`, six galaxies, 24 years):
+
+| | Before | Now |
+|---|---|---|
+| Neighbours sworn to it, on average | 2.5 of 2.9 | 1.1 of 3.2 |
+| Others who came to a victim's defence, per attack | 0 (8 attacks) | 1.0 (27 attacks) |
+| Defenders together, against the victim alone | 1.5 times | 2.1 times |
 
 ## Deals between houses
 

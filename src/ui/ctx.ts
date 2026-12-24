@@ -24,7 +24,7 @@ export const G = {
   realm: 0,
   them: 0,
   near: 'near' as 'near' | 'tied' | 'all',
-  tab: 'rooms' as 'rooms' | 'ships' | 'people',
+  tab: 'rooms' as 'rooms' | 'ships' | 'people' | 'worlds',
   mine: true,
   modal: null as Modal | null,
   /** Resource totals per day, for the rolling rates in the top bar. */
