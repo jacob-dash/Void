@@ -19,7 +19,7 @@ import { GalaxyView } from './ui/galaxy.ts';
 import './ui/people.ts';
 import { realmPage } from './ui/realm.ts';
 import { worldPage } from './ui/world.ts';
-import { hoverTip, mapLeft, mapRight, topBar } from './ui/panels.ts';
+import { hoverTip, mapLeft, mapRight, noWay, topBar } from './ui/panels.ts';
 import { planetLeft, planetRight } from './ui/planet.ts';
 import { choose, chooseBuilding, picked, surface } from './ui/surface.ts';
 import { WorldView } from './ui/worldview.ts';
@@ -294,7 +294,7 @@ function order(x: number, y: number): void {
   if (!f) { acts.enter(String(to), ''); dirty = true; return; }
   if (f.rout) { toast(`${f.name} is falling back and takes no orders yet.`, 'no'); return; }
   f.auto = false; f.post = -1;
-  if (orderFleet(s, f, to)) { if (G.speed === 0 && f.path.length) toast(`${f.name} will leave for ${s.systems[to].name}. Press Space to let time run.`); } else toast('There is no way there.', 'no');
+  if (orderFleet(s, f, to)) { if (G.speed === 0 && f.path.length) toast(`${f.name} will leave for ${s.systems[to].name}. Press Space to let time run.`); } else toast(noWay(s, f, to), 'no');
   dirty = true;
 }
 acts.peoples = () => { acts.screen('map', ''); map.peoples = !map.peoples; toast(map.peoples ? 'Coloured by who lives there. Borders show who rules. C again to go back.' : ''); };

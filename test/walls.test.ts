@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fleetPower, held, hostile, jumps, me, near, points, realmList, ruler, vassals, warBetween, type State } from '../src/dynasty/core.ts';
-import { develop } from '../src/dynasty/actions.ts';
+import { develop, split } from '../src/dynasty/actions.ts';
 import { problems } from '../src/dynasty/check.ts';
 import { fleetPath, haulersNeeded, moveTick } from '../src/dynasty/economy.ts';
 import { buildWings, makeFleet, newState } from '../src/dynasty/gen.ts';
@@ -10,7 +10,8 @@ import { freeBlock, hopefuls, installNew, installInvited, invitees, pretenders, 
 import { heirs } from '../src/dynasty/people.ts';
 import { tick } from '../src/dynasty/sim.ts';
 import { autoResolve, battleTick, disband, finishBattle, makePeace, raiseHost, noTerms, siegeTick, startWar } from '../src/dynasty/war.ts';
-import { garrCap, gate, maxOf, sealed, shield, shields, siegeForecast, sites, used, worldTick, zones } from '../src/dynasty/worlds.ts';
+import { digIn } from '../src/dynasty/ground.ts';
+import { barredBy, garrCap, gate, maxOf, sealed, shield, shields, siegeForecast, sites, used, worldTick, zones } from '../src/dynasty/worlds.ts';
 
 /** A wall of ours on a system with a way in and a way on, and an enemy fleet at the way in. */
 function stage(level: number, strength: number) {
@@ -56,11 +57,34 @@ test('nobody slips past a fortress through the world next to it, or takes that w
   assert.equal(s.systems[a].occ, 0);
   assert.deepEqual(fleetPath(s, f, y.id), [y.id]);
   assert.equal(fleetPath(s, f, out)?.[0], out);
-  // Broken, the fortress stops nobody.
+  // A beaten garrison is not a taken fortress. Taken, it stops nobody.
   y.garr = 0;
+  assert.ok(zones(s, foe.id).has(a)); assert.ok(gate(y));
+  y.occ = foe.id;
   assert.equal(zones(s, foe.id).has(a), false);
   for (let i = 0; i < 60; i++) { s.day++; siegeTick(s); }
   assert.equal(s.systems[a].occ, foe.id);
+});
+test('no way past a fortress before it is taken: spent, split, turned round or caught inside', () => {
+  const { s, y, a, b, f, foe } = stage(2, 2500);
+  const past = (g: typeof f) => { const p = fleetPath(s, g, b); return !!p && p[0] === b; };
+  f.sys = y.id; f.came = a; y.garr = 0; y.siege = 3;
+  assert.ok(!past(f)); assert.equal(fleetPath(s, f, a)?.[0], a); assert.equal(barredBy(s, f, b), y);
+  const half = split(s, f, f.wings.map(n => Math.floor(n / 2)))!;
+  assert.equal(half.came, a); assert.ok(!past(half));
+  // Found there by the war: out towards home, never on.
+  half.came = -1;
+  const ways = near(s, y.id).filter(n => fleetPath(s, half, n)?.length === 1);
+  assert.ok(ways.length >= 1 && ways.length < near(s, y.id).length);
+  y.occ = foe.id; assert.ok(past(f)); y.occ = 0;
+  // The station is lost and the world below holds out: open while somebody stays to keep the blockade.
+  half.came = a; digIn(s, y, [f]); 
+  if (!y.land) { y.extra = [...(y.extra ?? []), 'deep']; digIn(s, y, [f]); }
+  assert.ok(y.land); assert.equal(gate(y), false); assert.ok(past(f));
+  // Both leave at once: one of them has to stay.
+  f.path = [b]; half.path = [b]; f.supply = half.supply = 999; moveTick(s);
+  assert.equal([f, half].filter(q => q.path.length).length, 1); f.path = []; half.path = []; f.t = half.t = 0;
+  s.fleets = s.fleets.filter(q => q !== half); assert.ok(!past(f)); assert.equal(fleetPath(s, f, a)?.[0], a);
 });
 test('a fortress takes back what the enemy leaves unguarded', () => {
   const { s, y, a, foe } = stage(3, 800);

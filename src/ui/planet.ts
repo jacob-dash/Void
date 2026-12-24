@@ -79,7 +79,7 @@ export function planetRight(s: State): string {
   const cut = mine ? shields(s, s.player, y.id) : [];
   let h = `<h3>Defence</h3><div class="kv"><span>${fortName(y)}</span><b>${y.bastion}/${maxOf(y, 'fort')}</b></div>
   <div class="kv"${tip('Fights beside any fleet of yours here, and has to be ground down before the world can fall. Refills when nobody is attacking.')}><span>Garrison</span><b>${n0(y.garr)} of ${cap}</b></div>${cap ? meter(y.garr, cap, y.garr < cap * 0.35 ? 'low' : 'neutral') : ''}
-  <div class="kv"><span>Lanes</span>${gate(y) ? '<b class="ok">closed to enemies</b>' : `<b>open</b>`}</div>`;
+  <div class="kv"><span>Lanes</span>${gate(y) ? '<b class="ok">closed until it is taken</b>' : `<b>open</b>`}</div>`;
   h += holdBox(s, y) + troopsBox(s, y);
   if (y.siege > 0 && !y.land) h += `<div class="alert bad">Under siege${y.garr > 0 ? '. The garrison is holding.' : `. Falls in ${Math.max(1, siegeDays(s, y.id) - Math.floor(y.siege))} days.`}</div>`;
   if (y.occ) h += `<div class="alert bad">Occupied by ${esc(s.realms[y.occ].name)}</div>`;

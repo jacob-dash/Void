@@ -10,7 +10,7 @@ import {
 import { bestCommander, buildWings, makeFleet } from './gen.ts';
 export { jumps };
 import { aboard, berths, morale } from './station.ts';
-import { CITY_TAX, EXCHANGE, FARM, STORE, count, fleetRoute, has as built, levelOf, shut, steps, zones } from './worlds.ts';
+import { CITY_TAX, EXCHANGE, FARM, STORE, count, fleetRoute, has as built, levelOf, shut, steps, zones, entry } from './worlds.ts';
 import { WAYS, bond, waysOf } from './culture.ts';
 import { armyPay } from './ground.ts';
 
@@ -461,7 +461,7 @@ export function fleetPath(s: State, f: Fleet, to: number): number[] | null {
   const from = mid ? f.path[0] : f.sys;
   const danger = new Set<number>();
   for (const o of s.fleets) if (!o.path.length && !o.rout && hostile(s, o.realm, f.realm)) danger.add(o.sys);
-  const p = fleetRoute(s, mid ? { ...f, sys: from, came: f.sys } : f, from, to, id => (danger.has(id) && id !== to ? 2.2 : 1));
+  const p = fleetRoute(s, mid ? { ...f, sys: from, came: entry(f, zones(s, f.realm)) } : f, from, to, id => (danger.has(id) && id !== to ? 2.2 : 1));
   return p && (mid ? [from, ...p] : p);
 }
 export function orderFleet(s: State, f: Fleet, to: number): boolean {
@@ -538,13 +538,16 @@ export function moveTick(s: State): void {
     if (!f.path.length) { f.rout = false; continue; }
     const t = stop.get(f);
     if (t !== undefined && t < f.t + pace(f)) { f.t = Math.min(t, JUMP - 0.01); continue; }
+    // Whoever leaves last lifts the blockade, so the last one cannot go on past the fortress.
+    if (!f.t && !f.rout && !steps(s, f, f.sys, zone(f.realm))(f.sys, f.path[0])) { f.path = []; continue; }
     f.t += pace(f);
     if (f.t < JUMP) continue;
     f.t = 0;
     const z = zone(f.realm);
-    if (!z.has(f.sys) || f.came < 0 || z.has(f.came)) f.came = f.sys;
+    f.came = entry(f, z);
     f.sys = f.path.shift()!;
     const y = s.systems[f.sys];
+    const bound = f.path.length > 0 && !f.rout;
     if (!f.rout && shut(s, y, f.realm)) {
       // The lane ends here until the wall comes down.
       f.path = [];
@@ -555,6 +558,7 @@ export function moveTick(s: State): void {
     }
     // Under the guns of a fortress the way on is closed, and a handful of ships does not get past a militia.
     if (!f.rout && f.path.length && !steps(s, f, f.sys, z)(f.sys, f.path[0])) f.path = [];
+    if (bound && !f.path.length && f.realm === s.player && !s.autopilot) { const g = z.get(f.sys)?.[0]; if (g !== undefined) log(s, 'war', `${f.name} is held up at ${y.name}. ${g === f.sys ? 'The fortress' : `The fortress at ${s.systems[g].name}`} has to be taken before anybody gets past.`, true); }
     if (!f.rout && f.path.length && y.garr > 0 && !y.occ && y.owner > 0 && hostile(s, y.owner, f.realm) && !s.realms[f.realm].reaver && fleetPower(s, f) < y.garr) f.path = [];
     if (!f.path.length) f.rout = false;
   }
