@@ -7,10 +7,11 @@ import {
   seated, shipCount, strain, supplyCap, wingCount,
   type Convoy, type Fleet, type Good, type Realm, type State, type Sys,
 } from './core.ts';
-import { bestCommander, makeFleet } from './gen.ts';
+import { bestCommander, buildWings, makeFleet } from './gen.ts';
 export { jumps };
-import { berths, doneMods, output } from './station.ts';
+import { aboard, berths, doneMods, output } from './station.ts';
 import { fleetRoute, shut } from './worlds.ts';
+import { TRIBUTE } from './vassals.ts';
 
 export const VALUE: Record<Good, number> = { food: 0.8, ore: 0.9, fuel: 1, trade: 1.7 };
 /** Market prices per unit. Free traders always deal, never kindly. */
@@ -94,7 +95,13 @@ export function economyTick(s: State): void {
     if (y.owner <= 0) continue;
     const r = s.realms[y.owner];
     if (r.reaver || !r.alive) continue;
-    const v = yieldOf(s, y);
+    let v = yieldOf(s, y);
+    const top = r.oath && !y.occ ? s.realms[r.liege] : undefined;
+    if (top?.alive) {
+      // The crown's share is paid before anything is stored.
+      const t = v * TRIBUTE[r.oath!.tax];
+      top.credits += t * VALUE[y.kind] * 0.9; v -= t;
+    }
     if (y.occ) {
       const o = s.realms[y.occ];
       if (o?.alive) o.credits += v * VALUE[y.kind] * 0.5;
@@ -160,6 +167,7 @@ export function economyTick(s: State): void {
       else if (r.credits > 0) { const t = Math.min(r.credits, 0.5); r.credits -= t; to.credits += t; }
     }
     if (!besieged) dispatch(s, r);
+    if (r.id === s.player) book(s, r);
     yard(s, r);
   }
   convoyTick(s);
@@ -196,7 +204,7 @@ function dispatch(s: State, r: Realm): void {
 }
 
 /** On your own ground a fleet eats from your stores: no hauler, no order, unless an enemy sits on it. */
-export const fedHere = (s: State, f: Fleet) => { const y = s.systems[f.sys]; return y.owner === f.realm && !y.occ && !s.systems[s.realms[f.realm].seat].occ && !enemyHere(s, f); };
+export const fedHere = (s: State, f: Fleet) => { const y = s.systems[f.sys]; return (y.owner === f.realm || (y.owner > 0 && s.realms[y.owner].liege === f.realm)) && !y.occ && !s.systems[s.realms[f.realm].seat].occ && !enemyHere(s, f); };
 
 /** The nearest naval base this fleet can draw from, if one is within two jumps. */
 export function depotFor(s: State, f: Fleet): Sys | null {
@@ -393,23 +401,24 @@ export function moveTick(s: State): void {
 
 // ---- Shipyards --------------------------------------------------------------
 
-/** At war with less than half the fleet you had: the yards drop everything else. Wings cost 40% less and build twice as fast. */
+/** Less than half the fleet you once had: the yards drop everything else. Wings cost 40% less and build twice as fast. */
 export function emergency(s: State, r: Realm): boolean {
-  if (r.peak < 500 || !enemiesOf(s, r.id).length) return false;
+  if (r.peak < 500) return false;
   let pts = 0;
   for (const f of s.fleets) if (f.realm === r.id && !f.levy) pts += points(f.ships);
   return pts < r.peak * 0.5;
 }
-export const wingPrice = (s: State, r: Realm, cls: number) => { const k = emergency(s, r) ? 0.6 : 1; return { alloy: Math.round(alloyCost(cls) * k), credits: Math.round(creditCost(cls) * k) }; };
-export const yardSpeed = (s: State, r: Realm) => (r.id === s.player ? output(s).yard : 1 + direct(s, r.id).length * 0.15) * (emergency(s, r) ? 2 : 1);
+/** Too few people aboard to spare any: wings get a hired crew instead, for a little more. */
+export const HIRED = 15;
+export const shortHanded = (s: State, r: Realm) => r.id === s.player && !s.autopilot && aboard(s).length <= 6;
+export const wingPrice = (s: State, r: Realm, cls: number) => { const k = emergency(s, r) ? 0.6 : 1; return { alloy: Math.round(alloyCost(cls) * k), credits: Math.round(creditCost(cls) * k) + (shortHanded(s, r) ? HIRED : 0) }; };
+/** Without a shipyard the station crew still bolts ships together, slowly. */
+export const BY_HAND = 0.45;
+export const yardSpeed = (s: State, r: Realm) => (r.id === s.player ? Math.max(BY_HAND, output(s).yard) : 1 + direct(s, r.id).length * 0.15) * (emergency(s, r) ? 2 : 1);
 export const buildDays = (cls: number) => WING_COST[cls] / 8;
 
 /** Why a wing cannot be ordered right now ('' if it can). */
 export function wingBlock(s: State, r: Realm, cls: number): string {
-  if (r.id === s.player) {
-    if (!doneMods(s, 'yard')) return 'Needs a shipyard';
-    if (s.station.people.filter(p => !p.fleet).length - r.queue.length <= 6) return 'Not enough people aboard to crew it';
-  }
   const c = wingPrice(s, r, cls);
   if (r.alloy < c.alloy) return `Needs ${c.alloy} alloy`;
   if (r.credits < c.credits) return `Needs ${c.credits} credits`;
@@ -423,6 +432,65 @@ export function queueWing(s: State, r: Realm, cls: number): string {
   r.credits -= c.credits;
   r.queue.push({ cls, work: buildDays(cls) });
   return '';
+}
+
+// ---- The order book -----------------------------------------------------------
+
+const wingCost = (w: number[]) => w.reduce((n, k, c) => n + k * (WING_COST[c] || 0), 0);
+/** Wings the realm has in the field. */
+function wingsNow(s: State, r: Realm): number[] {
+  const n = new Array(10).fill(0);
+  for (const f of s.fleets) if (f.realm === r.id && !f.levy && !f.fort) f.wings.forEach((k, c) => { n[c] += k; });
+  return n;
+}
+/** What is missing from the strongest fleet this realm ever had, not counting what is already on order. */
+export function lostWings(s: State, r: Realm): number[] {
+  const n = wingsNow(s, r);
+  for (const q of r.queue) n[q.cls]++;
+  for (const c of r.orders) n[c]++;
+  // Saves from before the count was kept only know how strong the fleet was.
+  if (!r.best.length) return buildWings(r.doctrine, Math.max(0, r.peak - wingCost(n)));
+  return n.map((k, c) => Math.max(0, (r.best[c] ?? 0) - k));
+}
+export const ORDER_MAX = 60;
+/** Wings in the order they get built: the classes take turns, so a half finished fleet is still a fleet. */
+function inTurn(wings: number[]): number[] {
+  const left = wings.slice(), out: number[] = [];
+  while (left.some(k => k > 0)) for (const c of [3, 2, 4, 1, 7, 5, 9, 8, 6]) if (left[c] > 0) { left[c]--; out.push(c); }
+  return out;
+}
+/** Put wings on order. They are paid for and built one after another, as alloy and credits come in. */
+export function orderWings(r: Realm, wings: number[]): number {
+  const add = inTurn(wings).slice(0, Math.max(0, ORDER_MAX - r.orders.length));
+  r.orders.push(...add);
+  return add.length;
+}
+/**
+ * What more wings on top of the book would cost, and how many days until everything is done at
+ * today's pace. Goes through the list one by one, because emergency prices end halfway.
+ */
+function plan(s: State, r: Realm, more: number[]) {
+  const list = inTurn(more), hired = shortHanded(s, r) ? HIRED : 0, fast = yardSpeed(s, r) / (emergency(s, r) ? 2 : 1);
+  // Refits and thin ore eat into what the smelters make.
+  const made = Math.max(0.15, output(s).melt * 0.8 * (r.ore > 8 ? 0.8 : 0.4));
+  let pts = s.fleets.reduce((n, f) => n + (f.realm === r.id && !f.levy ? points(f.ships) : 0), 0), day = 0, paid = 0, alloy = 0, credits = 0;
+  const hurry = () => r.peak >= 500 && pts < r.peak * 0.5;
+  for (const q of r.queue) { day += q.work / (fast * (hurry() ? 2 : 1)); pts += WING_COST[q.cls]; }
+  [...r.orders, ...list].forEach((c, i) => {
+    const h = hurry(), al = Math.round(alloyCost(c) * (h ? 0.6 : 1));
+    if (i >= r.orders.length) { alloy += al; credits += Math.round(creditCost(c) * (h ? 0.6 : 1)) + hired; }
+    paid += al;
+    day = Math.max(day, (paid - r.alloy) / made) + buildDays(c) / (fast * (h ? 2 : 1));
+    pts += WING_COST[c];
+  });
+  return { alloy, credits, n: list.length, days: Math.ceil(day) };
+}
+export const bookCost = (s: State, r: Realm, wings: number[]) => plan(s, r, wings);
+export const bookDays = (s: State, r: Realm, more: number[] = []) => plan(s, r, more).days;
+function book(s: State, r: Realm): void {
+  const now = wingsNow(s, r), v = wingCost(now);
+  if (r.best.length ? v > wingCost(r.best) : v >= r.peak * 0.95) r.best = now;
+  if (!s.systems[r.seat].occ && r.orders.length && r.queue.length < 2 && !queueWing(s, r, r.orders[0])) r.orders.shift();
 }
 
 function yard(s: State, r: Realm): void {
@@ -441,6 +509,7 @@ function yard(s: State, r: Realm): void {
   f.ships[q.cls] += WING_SIZE[q.cls];
   f.supply += 1;
   if (r.id !== s.player) return;
+  if (shortHanded(s, r)) return;
   const p = s.station.people.filter(x => !x.fleet).sort((a, b) => (a.pinned ? 1 : 0) - (b.pinned ? 1 : 0) || (a.job ? 1 : 0) - (b.job ? 1 : 0) || a.since - b.since)[0];
   if (!p) return;
   p.fleet = f.id; p.cls = q.cls; p.job = 0; p.pinned = false;

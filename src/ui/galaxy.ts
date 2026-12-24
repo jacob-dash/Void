@@ -1,6 +1,6 @@
 // The galaxy map: territory, lanes, freight you can watch, and fleets.
 
-import { JUMP, enemiesOf, hostile, jumps, near, shipCount, supplyFrac, type Fleet, type Good, type State } from '../dynasty/core.ts';
+import { JUMP, crown, enemiesOf, hostile, jumps, near, shipCount, supplyFrac, vassals, type Fleet, type Good, type Realm, type State } from '../dynasty/core.ts';
 import { fleetPath } from '../dynasty/economy.ts';
 import { GUARD } from '../dynasty/fronts.ts';
 import { siegeDays } from '../dynasty/war.ts';
@@ -8,6 +8,11 @@ import { gate, shields } from '../dynasty/worlds.ts';
 
 export const GOOD_COLOR: Record<Good | 'supply', string> = { food: '#8fbf7a', ore: '#c98f5f', fuel: '#6fb3c7', trade: '#e0c060', supply: '#f0ece4' };
 
+/** Halfway between two colours: a vassal's land looks like a shade of its crown's. */
+export function mix(a: string, b: string, k = 0.5): string {
+  const v = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2].map(i => Math.round(v(a, i) * (1 - k) + v(b, i) * k).toString(16).padStart(2, '0')).join('')}`;
+}
 export interface Pick { sys: number; fleet: number }
 
 export class GalaxyView {
@@ -18,6 +23,8 @@ export class GalaxyView {
   private ctx: CanvasRenderingContext2D;
   /** Territory is painted solid here, then laid down faintly, so overlaps do not show. */
   private land = document.createElement('canvas');
+  /** The line around everything under one crown. */
+  private rim = document.createElement('canvas');
   private w = 1; private h = 1; private dpr = 1;
   private spots: { id: number; x: number; y: number }[] = [];
 
@@ -84,7 +91,7 @@ export class GalaxyView {
     for (const r of Object.values(s.realms)) {
       if (!r.alive || r.reaver) continue;
       const mine = s.systems.filter(y => y.owner === r.id);
-      L.fillStyle = r.color;
+      L.fillStyle = r.liege ? mix(r.color, s.realms[r.liege].color, 0.55) : r.color;
       for (const y of mine) { L.beginPath(); L.arc(this.sx(y.x), this.sy(y.y), reach, 0, Math.PI * 2); L.fill(); }
       for (const [a, b] of s.lanes) {
         const A = s.systems[a], B = s.systems[b];
@@ -97,13 +104,14 @@ export class GalaxyView {
     c.globalAlpha = z < 0.45 ? 0.34 : 0.19;
     c.drawImage(land, 0, 0, this.w, this.h);
     c.globalAlpha = 1;
+    this.borders(s, reach);
 
     // Lanes.
     const foes = new Set(enemiesOf(s, s.player));
     c.lineWidth = 1.2;
     for (const [a, b] of s.lanes) {
       const A = s.systems[a], B = s.systems[b];
-      const own = A.owner === B.owner && A.owner > 0 ? s.realms[A.owner].color : '';
+      const own = A.owner > 0 && B.owner > 0 && crown(s, A.owner) === crown(s, B.owner) ? s.realms[A.owner === B.owner ? A.owner : crown(s, A.owner)].color : '';
       c.strokeStyle = own ? own + '88' : 'rgba(184,178,168,.2)';
       c.beginPath(); c.moveTo(this.sx(A.x), this.sy(A.y)); c.lineTo(this.sx(B.x), this.sy(B.y)); c.stroke();
     }
@@ -114,7 +122,7 @@ export class GalaxyView {
       const px = this.sx(y.x), py = this.sy(y.y);
       for (const id of near(s, y.id)) {
         const o = s.systems[id];
-        if (o.owner === y.owner) continue;
+        if (o.owner > 0 && crown(s, o.owner) === crown(s, y.owner)) continue;
         const dx = this.sx(o.x) - px, dy = this.sy(o.y) - py, d = Math.hypot(dx, dy) || 1, k = Math.min(d * 0.4, 32 * z), l = 8 * Math.max(0.6, Math.min(1.4, z));
         const mx = px + (dx / d) * k, my = py + (dy / d) * k;
         c.strokeStyle = s.realms[y.owner].color; c.lineWidth = 3.5 * Math.max(0.6, Math.min(1.2, z));
@@ -248,17 +256,42 @@ export class GalaxyView {
     // Zoomed out, the houses are the map.
     if (z < 0.62) this.names(s);
   }
+  /** One line around each crown and all its vassals, so an empire reads as one thing. */
+  private borders(s: State, reach: number): void {
+    const m = this.rim, R = m.getContext('2d')!;
+    if (m.width !== this.canvas.width || m.height !== this.canvas.height) { m.width = this.canvas.width; m.height = this.canvas.height; }
+    const blob = (list: State['systems'], q: number) => {
+      const ids = new Set(list.map(y => y.id));
+      for (const y of list) { R.beginPath(); R.arc(this.sx(y.x), this.sy(y.y), q, 0, Math.PI * 2); R.fill(); }
+      R.lineWidth = 2 * (reach * 0.55 + q - reach);
+      for (const [a, b] of s.lanes) if (ids.has(a) && ids.has(b)) { R.beginPath(); R.moveTo(this.sx(s.systems[a].x), this.sy(s.systems[a].y)); R.lineTo(this.sx(s.systems[b].x), this.sy(s.systems[b].y)); R.stroke(); }
+    };
+    for (const r of Object.values(s.realms)) {
+      if (!r.alive || r.reaver || r.liege || !(r.id === s.player || vassals(s, r.id).length)) continue;
+      const list = s.systems.filter(y => y.owner > 0 && crown(s, y.owner) === r.id), wide = r.id === s.player ? 2.6 : 1.8;
+      R.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      R.clearRect(0, 0, this.w, this.h);
+      R.fillStyle = R.strokeStyle = r.color;
+      blob(list, reach + wide);
+      R.globalCompositeOperation = 'destination-out'; blob(list, reach); R.globalCompositeOperation = 'source-over';
+      this.ctx.globalAlpha = r.id === s.player ? 0.95 : 0.6;
+      this.ctx.drawImage(m, 0, 0, this.w, this.h);
+    }
+    this.ctx.globalAlpha = 1;
+  }
   private names(s: State): void {
     const c = this.ctx, z = this.zoom;
     c.textAlign = 'center';
-    for (const r of Object.values(s.realms)) {
+    const short = (r: Realm) => r.name.replace(/^House /, '');
+    // Vassals first and small, so the crowns stay on top.
+    for (const r of Object.values(s.realms).sort((a, b) => (b.liege ? 1 : 0) - (a.liege ? 1 : 0))) {
       if (!r.alive || r.reaver) continue;
       const own = s.systems.filter(y => y.owner === r.id);
       if (!own.length) continue;
       const x = this.sx(own.reduce((n, y) => n + y.x, 0) / own.length), y = this.sy(own.reduce((n, q) => n + q.y, 0) / own.length) + 26 * z + 6;
-      c.font = `600 ${Math.round(Math.max(11, Math.min(30, 9 + Math.sqrt(own.length) * 13 * z)))}px "Segoe UI", sans-serif`;
-      c.lineWidth = 4; c.strokeStyle = 'rgba(18,17,15,.8)'; c.strokeText(s.dyns[r.dyn].name, x, y);
-      c.fillStyle = '#ece8e1'; c.fillText(s.dyns[r.dyn].name, x, y);
+      c.font = r.liege ? `italic 500 ${Math.round(Math.max(10, Math.min(17, 7 + Math.sqrt(own.length) * 8 * z)))}px "Segoe UI", sans-serif` : `600 ${Math.round(Math.max(11, Math.min(30, 9 + Math.sqrt(own.length) * 13 * z)))}px "Segoe UI", sans-serif`;
+      c.lineWidth = 4; c.strokeStyle = 'rgba(18,17,15,.8)'; c.strokeText(short(r), x, y);
+      c.fillStyle = r.liege ? '#b8b2a8' : '#ece8e1'; c.fillText(short(r), x, y);
     }
   }
   private route(s: State, f: Fleet, path: number[], color: string, now: number): void {

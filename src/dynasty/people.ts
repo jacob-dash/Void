@@ -2,7 +2,7 @@
 
 import {
   OPPOSITE, TRAIT_PAIRS, YEAR, adult, age, alive, allied, chance, clamp, fullName, has, held, int, isLord, isRuler, log, near, nearest,
-  pick, queueEvent, seated, seatOf, towering, COVER, rnd, type Char, type Motive, type Realm, type Skill, type State, type Trait,
+  pick, queueEvent, sameCrown, seated, seatOf, towering, COVER, rnd, type Char, type Motive, type Realm, type Skill, type State, type Trait,
 } from './core.ts';
 
 const FEM = 'Ada Ilse Maren Sura Tove Yara Nadia Corin Livia Petra Runa Selka Thea Vesna Wren Zofia Anneke Dagny Edda Farah Hana Imke Jorun Katla Leocadia Mirre Noor Oriel Pavla Quill Renske Signe Tamsin Ursel Vala Ysolde Zinnia Brisa Celine Odile Rhea Sanna Talia Una Verity Junia Marit Hesper Isolde'.split(' ');
@@ -133,12 +133,12 @@ export function reasons(s: State, a: Char, b: Char): Reason[] {
   if (charm) out.push({ v: charm, text: charm > 0 ? 'Charming' : 'Graceless' });
   const ra = s.realms[a.realm], rb = s.realms[b.realm];
   if (ra && rb && a.realm !== b.realm && isRuler(s, a) && isRuler(s, b)) {
-    if (allied(s, a.realm, b.realm)) out.push({ v: 20, text: 'Sworn pact' });
+    if (allied(s, a.realm, b.realm)) out.push({ v: 20, text: sameCrown(s, a.realm, b.realm) ? 'Under one crown' : 'Sworn pact' });
     const envoy = (seated(s, rb, 'envoy')?.skills.charm ?? 0) - 4;
     if (envoy > 0) out.push({ v: envoy * 2, text: 'A good envoy' });
     const share = held(s, b.realm).length / Math.max(1, s.systems.filter(y => y.owner > 0).length);
     const lot = towering(s) - 0.05;
-    if (share > lot) out.push({ v: -Math.round((share - lot + 0.04) * (a.motive === 'safety' ? 130 : 75)), text: 'Too powerful for comfort' });
+    if (share > lot && !sameCrown(s, a.realm, b.realm)) out.push({ v: -Math.round((share - lot + 0.04) * (a.motive === 'safety' ? 130 : 75)), text: 'Too powerful for comfort' });
   }
   for (const m of a.mem) {
     if (m.who !== b.id && !(m.dyn && m.dyn === b.dyn)) continue;

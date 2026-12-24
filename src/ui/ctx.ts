@@ -47,6 +47,9 @@ export function toast(text: string, cls = ''): void {
 }
 
 export const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+/** A realm's name inside a sentence: "the Eastern Empire", but "House Aurelin". */
+export const the = (name: string) => (/^the /i.test(name) || !/( (Empire|Nation|Republic|Dominion|Kingdom|Realm|League|Union|Federation))$|^(Kingdom|Duchy|Empire|Republic|Free Worlds) /i.test(name) ? '' : 'the ') + esc(name);
+export const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const tip = (html: string) => (html ? ` data-tip="${esc(html)}"` : '');
 export const n0 = (v: number) => String(Math.round(v));
 export const signed = (v: number, d = 0) => `${v >= 0 ? '+' : ''}${v.toFixed(d)}`;

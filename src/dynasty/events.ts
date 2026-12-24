@@ -15,6 +15,7 @@ import { kill, loyaltyReasons, marry, memNow, newMinorDyn, makeChar, opinion, re
 import { aboard, mood, newResident, stationThought } from './station.ts';
 import { hostage, joinWar, makePeace, release, secede, startWar, termCost, type Terms } from './war.ts';
 import { defect, rebels, satisfy } from './politics.ts';
+import { WISH, breakAway, easeOath, letGo, oathReasons, unbind, type Wish } from './vassals.ts';
 
 export interface Opt { label: string; hint?: string; off?: string; go: () => void }
 export interface View { title: string; text: string; faces: number[]; /** Residents to show beside them. */ folk?: number[]; opts: Opt[]; tone?: 'war' | 'family' | 'station' | 'court'; screen?: string }
@@ -37,6 +38,23 @@ const link = (s: State, c: Char, o: Char): string => {
 };
 
 export const EVENTS: Record<string, Maker> = {
+  // ---- Vassals ----------------------------------------------------------------------
+  oath(s, d) {
+    const v = s.realms[id(d, 'realm')];
+    if (!v?.alive || v.liege !== s.player || !v.oath) return null;
+    const c = ruler(s, v), r = me(s), wish = String(d.wish) as Wish;
+    const worst = oathReasons(s, v).filter(x => x.v < 0).sort((a, b) => a.v - b.v)[0], n = held(s, v.id).length;
+    return {
+      title: `${v.name} questions its oath`, tone: 'court', faces: [c.id, boss(s).id],
+      text: `${N(s, c)}, who rules ${n} system${n > 1 ? 's' : ''} under your crown with a fleet of ${Math.round(realmPower(s, v.id))}, has stopped bowing.${worst ? ` The complaint: "${worst.text}."` : ''} ${cap(they(c))} wants ${WISH[wish]}.`,
+      opts: [
+        { label: 'Grant it', hint: `${c.name} stays, on easier terms.`, off: wish === 'gift' && r.credits < 80 ? 'You cannot afford it' : '', go: () => { easeOath(s, v, wish); log(s, 'realm', `You ease the oath of ${v.name}.`, true); } },
+        { label: 'Talk it through', hint: boss(s).skills.charm >= 6 ? `Your charm (${boss(s).skills.charm}) buys you some time.` : `Your charm (${boss(s).skills.charm}) is below 6. It will not help much.`, go: () => { const ok = boss(s).skills.charm >= 6; v.oath!.plot = ok ? 25 : 80; remember(s, c, boss(s), ok ? 10 : -4, ok ? 'Heard me out' : 'Fobbed me off', 5); } },
+        { label: 'Let them go in peace', hint: 'They become a free realm and remember it kindly.', go: () => letGo(s, v) },
+        { label: 'Remind them who wears the crown', hint: 'They break away, and that is a war.', go: () => breakAway(s, v, true) },
+      ],
+    };
+  },
   // ---- After battles ---------------------------------------------------------------
   captive(s, d) {
     const c = s.chars[id(d, 'who')];
@@ -95,7 +113,7 @@ export const EVENTS: Record<string, Maker> = {
     const w = s.wars.find(x => x.id === id(d, 'war')), r = s.realms[id(d, 'realm')];
     if (!w || !r?.alive) return null;
     const t = JSON.parse(String(d.terms)) as Terms;
-    t.systems = t.systems.filter(y => s.systems[y].owner === s.player);
+    t.systems = t.systems.filter(y => s.systems[y].owner === s.player || s.realms[s.systems[y].owner]?.liege === s.player);
     const list = [...t.systems.map(y => s.systems[y].name), t.gold ? 'credits from your vaults' : '', t.tribute ? 'five years of tribute' : '', t.ward ? 'one of your children as a ward' : ''].filter(Boolean);
     const even = !termCost(s, w, t);
     return {
@@ -111,14 +129,15 @@ export const EVENTS: Record<string, Maker> = {
   callToArms(s, d) {
     const w = s.wars.find(x => x.id === id(d, 'war')), a = s.realms[id(d, 'ally')], f = s.realms[id(d, 'foe')];
     if (!w || !a?.alive || !f?.alive || w.att.concat(w.def).includes(s.player)) return null;
-    const side = w.att.includes(a.id) ? 1 : -1;
+    const side = w.att.includes(a.id) ? 1 : -1, sworn = a.liege === s.player;
     const held2 = hostage(s, s.player, f.id);
     return {
       title: `${a.name} calls`, tone: 'war', faces: [a.ruler, f.ruler],
-      text: `${side === -1 ? `${f.name} has attacked ${a.name}` : `${a.name} is marching on ${f.name}`}, and ${ruler(s, a).name} reminds you of your pact.`,
+      text: `${side === -1 ? `${f.name} has attacked ${a.name}` : `${a.name} is marching on ${f.name}`}, and ${ruler(s, a).name} ${sworn ? 'is your vassal. Protecting them is what the oath is for' : 'reminds you of your pact'}.`,
       opts: [
-        { label: 'Honour the pact', hint: `You are at war with ${f.name}. ${ruler(s, a).name} will remember it.`, off: held2 ? `They hold ${held2.name}` : '', go: () => { joinWar(s, w, s.player, side as 1 | -1); remember(s, ruler(s, a), boss(s), 28, 'Came when I called', 15); } },
-        { label: 'Stay out of it', hint: 'The pact ends, badly.', go: () => {
+        { label: sworn ? 'Go to their defence' : 'Honour the pact', hint: `You are at war with ${f.name}. ${ruler(s, a).name} will remember it.`, off: held2 ? `They hold ${held2.name}` : '', go: () => { joinWar(s, w, s.player, side as 1 | -1); remember(s, ruler(s, a), boss(s), 28, 'Came when I called', 15); } },
+        { label: 'Stay out of it', hint: sworn ? 'They fight alone, and your crown means nothing to them after this.' : 'The pact ends, badly.', go: () => {
+          if (sworn) unbind(a);
           s.pacts = s.pacts.filter(p => !(p.includes(a.id) && p.includes(s.player)));
           remember(s, ruler(s, a), boss(s), -32, 'Left me to fight alone', 15);
           log(s, 'world', `You leave ${a.name} to fight alone.`, true);
@@ -178,9 +197,9 @@ export const EVENTS: Record<string, Maker> = {
     const b = ruler(s, r), n = held(s, r.id).length;
     return {
       title: `${r.name} asks to kneel`, tone: 'court', faces: [b.id, boss(s).id],
-      text: `${N(s, b)} has ${n} system${n > 1 ? 's' : ''} left and no friends. ${cap(they(b))} offers you fealty in return for your protection, and would hold ${n > 1 ? 'those lands' : 'that land'} as your lord.`,
+      text: `${N(s, b)} has ${n} system${n > 1 ? 's' : ''} left and no friends. ${cap(they(b))} offers you fealty in return for your protection, and would go on ruling ${n > 1 ? 'those lands' : 'that land'} as your vassal.`,
       opts: [
-        { label: 'Accept', hint: `+${n} system${n > 1 ? 's' : ''} under a new lord with a family, a name and a memory.`, go: () => acceptFealty(s, r) },
+        { label: 'Accept', hint: `${r.name} rules on under your crown, pays tribute and fights in your wars.`, go: () => acceptFealty(s, r) },
         { label: 'Offer friendship instead', hint: 'They stay free and grateful.', go: () => { remember(s, b, boss(s), 40, 'Could have swallowed us and did not', 20, true); if (!allied(s, r.id, s.player)) swearPact(s, r); } },
         { label: 'Decline', go: () => { remember(s, b, boss(s), -8, 'Turned us away', 5); } },
       ],

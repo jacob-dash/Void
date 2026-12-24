@@ -1,5 +1,5 @@
 // Things that must always be true of a state. Used by the tests and long runs.
-import { adult, seatOf, shipCount, type State } from './core.ts';
+import { adult, crown, seatOf, shipCount, type State } from './core.ts';
 import { garrCap, sites, used } from './worlds.ts';
 
 export function problems(s: State): string[] {
@@ -41,7 +41,13 @@ export function problems(s: State): string[] {
     if (c.heldBy && !s.realms[c.heldBy]?.alive) bad(`${c.name} is held by a dead realm`);
   }
   if (!s.battle && s.fleets.some(f => f.fort)) bad('a garrison was left in the field');
-  for (const r of Object.values(s.realms)) if (r.alive && r.liege && !s.realms[r.liege]?.alive) bad(`${r.name} serves a dead liege`);
+  for (const r of Object.values(s.realms)) if (r.alive) {
+    if (r.liege && !s.realms[r.liege]?.alive) bad(`${r.name} serves a dead liege`);
+    if (r.liege && s.realms[r.liege]?.liege) bad(`${r.name} serves a vassal`);
+    if (!!r.liege !== !!r.oath) bad(`${r.name} has an oath without a liege, or the other way round`);
+    if (r.oath) num(r.oath.plot, 'oath plot');
+  }
+  for (const w of s.wars) for (const a of w.att) for (const d of w.def) if (crown(s, a) === crown(s, d)) bad(`${s.realms[a].name} and ${s.realms[d].name} share a crown and a war`);
   const ids = new Set<number>();
   for (const f of s.fleets) {
     if (ids.has(f.id)) bad('duplicate fleet'); ids.add(f.id);

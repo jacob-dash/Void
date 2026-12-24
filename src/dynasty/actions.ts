@@ -7,11 +7,11 @@ import {
 } from './core.ts';
 import { HAULER } from './economy.ts';
 import { BUILD, startBuild } from './worlds.ts';
-import { unbind } from './houses.ts';
+import { submit } from './vassals.ts';
 import { bestCommander, makeFleet } from './gen.ts';
 import { kin, kill, makeChar, marry, newMinorDyn, opinion, remember, single, sum, type Reason } from './people.ts';
 import { MODS, berths, canPlace } from './station.ts';
-import { hostage, joinWar, kneel, release, sideOf } from './war.ts';
+import { hostage, joinWar, release, sideOf } from './war.ts';
 
 export interface Offer { ok: boolean; reasons: Reason[]; block: string }
 const offer = (reasons: Reason[], need = 0, block = ''): Offer => {
@@ -41,7 +41,6 @@ export function swearPact(s: State, r: Realm): void {
   log(s, 'world', `You and ${r.name} swear a pact: attack one, fight both.`, true);
 }
 export function breakPact(s: State, r: Realm): void {
-  if (r.liege === s.player) unbind(s, r);
   s.pacts = s.pacts.filter(p => !(p.includes(r.id) && p.includes(s.player)));
   remember(s, ruler(s, r), ruler(s, me(s)), -20, 'Walked away from our pact', 10);
   log(s, 'world', `You end your pact with ${r.name}.`, true);
@@ -102,9 +101,9 @@ export function fealtyOffer(s: State, r: Realm): Offer {
   if (has(b, 'proud')) out.push({ v: -16, text: 'Proud' });
   if (has(b, 'craven')) out.push({ v: 12, text: 'Craven' });
   if (has(b, 'ambitious') || b.motive === 'crown') out.push({ v: -14, text: 'Wants to rule, not serve' });
-  return offer(out, 30, hostile(s, p.id, r.id) ? 'Settle it at the peace table' : '');
+  return offer(out, 30, hostile(s, p.id, r.id) ? 'Settle it at the peace table' : r.liege ? `Sworn to ${r.liege === p.id ? 'you already' : s.realms[r.liege].name}` : '');
 }
-export const acceptFealty = (s: State, r: Realm) => kneel(s, r, me(s), true);
+export const acceptFealty = (s: State, r: Realm) => submit(s, r, me(s), true);
 
 export const giftCost = 60;
 export function gift(s: State, r: Realm): string {
@@ -207,6 +206,7 @@ export const lacks = (r: Realm, c: { alloy: number; credits: number }) =>
 export function develop(s: State, id: number, k: Build): string {
   const y = s.systems[id], no = startBuild(s, me(s), y, k);
   if (!no && y.lord) remember(s, s.chars[y.lord], ruler(s, me(s)), 10, `Paid for the ${BUILD[k].name.toLowerCase()} at ${y.name}`, 6);
+  if (!no && y.owner !== s.player) remember(s, ruler(s, s.realms[y.owner]), ruler(s, me(s)), 10, `Paid for the ${BUILD[k].name.toLowerCase()} at ${y.name}`, 6);
   return no;
 }
 export function haulerBlock(s: State): string {

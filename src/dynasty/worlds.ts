@@ -2,7 +2,7 @@
 // it closes the lanes through its system, and it makes whoever wants in pay for it.
 
 import {
-  alive, clamp, fleetPower, hostile, jumps, log, near, neighbours, points, route, shipCount,
+  alive, allied, clamp, crown, fleetPower, hostile, jumps, log, near, neighbours, points, route, shipCount,
   type Build, type Char, type Fleet, type Plan, type Realm, type State, type Sys,
 } from './core.ts';
 import { buildWings, makeFleet } from './gen.ts';
@@ -39,7 +39,7 @@ export function buildCost(y: Sys, k: Build): { alloy: number; credits: number; d
 }
 /** Why this cannot be started here right now ('' if it can). */
 export function buildBlock(s: State, r: Realm, y: Sys, k: Build, free = false): string {
-  if (y.owner !== r.id) return 'Not yours';
+  if (y.owner !== r.id && s.realms[y.owner]?.liege !== r.id) return 'Not yours';
   if (y.occ) return 'Occupied by the enemy';
   if (levelOf(y, k) >= BUILD[k].max) return 'Fully built';
   if (y.job) return `Busy with the ${BUILD[y.job.kind].name.toLowerCase()}`;
@@ -117,7 +117,8 @@ export function worldTick(s: State): void {
   }
   // Your own planned worlds, walls before anything else.
   const me = s.realms[s.player];
-  if (day % 5 || s.autopilot || !me) return;
+  // Ships on order come before walls.
+  if (day % 5 || s.autopilot || !me || me.orders.length) return;
   const list = s.systems.filter(y => y.owner === me.id && !y.lord && y.plan && !y.job && !y.occ).sort((a, b) => (a.plan === 'fortress' ? 0 : 1) - (b.plan === 'fortress' ? 0 : 1) || used(a) - used(b));
   for (const y of list) {
     const k = nextStep(s, y, y.plan);
@@ -169,18 +170,18 @@ function approach(s: State, realm: number, foe: number, gates: boolean, also = -
   for (const y of s.systems) if (y.owner === foe) { d[y.id] = 0; open.push(y.id); }
   for (let i = 0; i < open.length; i++) {
     const y = s.systems[open[i]];
-    if (y.owner === realm && (y.id === also || (gates && gate(y)))) continue;
+    if ((y.owner === realm && y.id === also) || (gates && gate(y) && crown(s, y.owner) === crown(s, realm))) continue;
     for (const b of near(s, y.id)) if (d[b] === 99) { d[b] = d[y.id] + 1; open.push(b); }
   }
   return d;
 }
-const rivals = (s: State, realm: number) => neighbours(s, realm).filter(n => !s.pacts.some(p => p.includes(realm) && p.includes(n)));
+const rivals = (s: State, realm: number) => neighbours(s, realm).filter(n => !allied(s, realm, n));
 const behind = (s: State, realm: number, a: number[], b: number[]) => s.systems.filter(y => y.owner === realm && a[y.id] < 99 && b[y.id] >= a[y.id] + DETOUR).map(y => y.id);
 export interface Shield { foe: number; list: number[] }
 interface Memo { s: State | null; key: string; now: Map<number, number[]>; map: Map<number, Shield>; walled: number[] | null }
 let memo: Memo = { s: null, key: '', now: new Map(), map: new Map(), walled: null };
 function remembered(s: State, realm: number): Memo {
-  const key = `${realm}|${Math.floor(s.day / 5)}|${s.systems.filter(y => y.owner === realm).map(y => y.id + (gate(y) ? 'g' : '')).join()}|${s.pacts.length}`;
+  const key = `${realm}|${Math.floor(s.day / 5)}|${s.systems.filter(y => y.owner === realm).map(y => y.id + (gate(y) ? 'g' : '')).join()}|${s.pacts.length}|${Object.values(s.realms).reduce((n, r) => n + (r.alive ? r.liege : 0), 0)}`;
   if (memo.s !== s || memo.key !== key) memo = { s, key, now: new Map(rivals(s, realm).map(n => [n, approach(s, realm, n, true)])), map: new Map(), walled: null };
   return memo;
 }

@@ -56,7 +56,7 @@ export function makeRealm(s: State, dyn: Dyn, o: Partial<Realm> = {}): Realm {
   const r: Realm = {
     id: s.next++, dyn: dyn.id, name: `House ${dyn.name}`, color: dyn.color || '#9aa2ad', ruler: 0, heir: 0, seat: -1,
     food: 60, ore: 40, fuel: 60, alloy: 60, credits: 160, haulers: 4, renown: 20, weary: 0, lords: {}, queue: [],
-    doctrine: pick(s, Object.keys(DOCTRINE)), alive: true, reaver: false, tributeTo: 0, tributeUntil: 0, from: 0, liege: 0, rally: -1, autoHaul: true,
+    doctrine: pick(s, Object.keys(DOCTRINE)), alive: true, reaver: false, tributeTo: 0, tributeUntil: 0, from: 0, liege: 0, oath: null, orders: [], best: [], rally: -1, autoHaul: true,
     lastWar: -9999, born: s.day, reign: s.day, council: { marshal: 0, steward: 0, envoy: 0, spy: 0 }, peak: 0, ...o,
   };
   s.realms[r.id] = r;
@@ -151,7 +151,7 @@ function linkUp(s: State, list: Sys[]): void {
 }
 
 /** Claim a seat and up to `extra` empty systems around it. */
-function settle(s: State, r: Realm, seat: Sys, extra: number, sector: number): void {
+function settle(s: State, r: Realm, seat: Sys, extra: number, sector: number, taken: Sys[] = []): void {
   r.seat = seat.id;
   seat.owner = r.id; seat.rich = Math.max(2, seat.rich); seat.works = 1; seat.bastion = 1; seat.garr = 200;
   const edge = near(s, seat.id).slice();
@@ -159,7 +159,7 @@ function settle(s: State, r: Realm, seat: Sys, extra: number, sector: number): v
     // Fill the home region first, so borders fall on the crossings between regions.
     const i = Math.max(0, edge.findIndex(id => s.systems[id].region === seat.region && !s.systems[id].owner));
     const y = s.systems[edge.splice(i, 1)[0]];
-    if (y.owner !== 0 || y.sector !== sector) continue;
+    if (y.owner !== 0 || y.sector !== sector || taken.includes(y)) continue; // homes of houses still to come stay free
     y.owner = r.id; y.works = 1; extra--;
     edge.push(...near(s, y.id));
   }
@@ -177,7 +177,7 @@ export interface NewGame { seed: number; house?: string; color?: string; autopil
 export function newState(o: NewGame): State {
   const z = SIZES[o.size ?? 'large'];
   const s: State = {
-    v: 3, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
+    v: 4, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
     fleets: [], convoys: [], wars: [], pacts: [], league: null, station: { mods: [], people: [], nextArrival: 0, rates: {}, strike: 0 },
     events: [], log: [], battle: null, sectors: 1, houses: z.houses, lastStory: 0, told: {}, autopilot: !!o.autopilot, goals: {},
   };
@@ -199,7 +199,7 @@ export function newState(o: NewGame): State {
   const pd = s.dyns[newDyn(s, o.color ?? '#d97757', o.house?.trim() || 'Aurelin')];
   const p = makeRealm(s, pd, { haulers: 4, alloy: 130, credits: 240, food: 90, fuel: 90, ore: 60, renown: 30, doctrine: 'balanced' });
   s.player = p.id;
-  settle(s, p, seats[0], 5, 0);
+  settle(s, p, seats[0], 5, 0, seats);
   // Something to smelt and something to eat, close to home.
   s.systems[p.seat].kind = 'fuel';
   const mine = s.systems.filter(y => y.owner === p.id && y.id !== p.seat);
@@ -219,7 +219,7 @@ export function newState(o: NewGame): State {
     const land = i < 5 ? [2, 3, 4, 5, 3][i] : int(s, 2, 8);
     const d = s.dyns[newDyn(s)];
     const r = makeRealm(s, d);
-    settle(s, r, seat, land, 0);
+    settle(s, r, seat, land, 0, seats);
     const b = makeFamily(s, r, motives[i]);
     const pts = 620 + 170 * land, own = s.systems.filter(y => y.owner === r.id);
     makeFleet(s, r.id, seat.id, buildWings(r.doctrine, land > 3 ? pts * 0.6 : pts)).cmd = bestCommander(s, r)?.id ?? 0;
