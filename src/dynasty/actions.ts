@@ -277,7 +277,7 @@ export function command(s: State, f: Fleet, id: number): void {
 export function split(s: State, f: Fleet, take: number[]): Fleet | null {
   const total = f.wings.reduce((a, b) => a + b, 0), n = take.reduce((a, b) => a + b, 0);
   if (n < 1 || n >= total || f.rout || f.levy) return null;
-  const g = makeFleet(s, f.realm, f.sys, new Array(10).fill(0), { path: f.path.slice(), t: f.t });
+  const g = makeFleet(s, f.realm, f.sys, new Array(10).fill(0), { path: f.path.slice(), t: f.t, came: f.came });
   const store = f.supply;
   take.forEach((k, c) => {
     if (!k) return;

@@ -76,13 +76,17 @@ strength and the other is back to 100% (`scripts/lostfleet.ts`, 40 galaxies). No
 Walls used to close one system, and everything around it could still be walked into. Now a fortress works as it does in EU4:
 
 - **Zone.** From stage two (Gate) every world of its side one jump around is under its guns, two jumps from stage five. An enemy
-  fleet in there can go on to the fortress or back the way it came. It cannot go past, and it cannot take those worlds until the
-  fortress is broken. The map shades the reach of every fortress that stands.
+  fleet in there can go on to the fortress or back the way it came. In front of the fortress the only way is back. It cannot go
+  past, and it cannot take those worlds, until the fortress is **taken**: a beaten garrison alone opens nothing. The map shades
+  the reach of every fortress that stands, and an order that runs into one names it.
+- **The lanes are open when the station is.** If the world below holds out after the station is lost, others may pass for as long
+  as somebody stays to keep the blockade. The last fleet there cannot go on, only back.
+- **Caught inside.** A fleet that a new war finds under the guns gets out towards its home, not deeper in.
 - **Militia.** An open world has 100 strength of its own. A fleet weaker than that is stopped and shot to pieces, so slivers do not
   roam the back country.
 - **No swarm of little stacks.** Governors' and vassals' ships called to a war ride as one host. A fleet beaten down below 150
   strength is finished: the survivors go home and half their alloy comes back.
-- **Break it and everything behind it is open.** An occupied world whose occupier has gone is taken back by its own people.
+- **Take it and everything behind it is open.** An occupied world whose occupier has gone is taken back by its own people.
 
 Measured (`scripts/stacks.ts 2 40`, two galaxies, 40 years), enemy fleets inside a realm at war on an average day: 0.64 before, 0.23
 now. Of those under 200 strength: 0.14 before, 0.03 now. The most at once: 6 before, 3 now.

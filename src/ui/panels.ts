@@ -7,7 +7,7 @@ import {
 import { HOLDS } from '../dynasty/gen.ts';
 import { LAWS, foundBlock, level } from '../dynasty/law.ts';
 import { buyRow } from './affairs.ts';
-import { FORT, PLAN, covered, garrCap, gate, levelOf, maxOf, nameOf, planned, queueBlock, zoneOf, reach, sealed, shield, shields, siegeForecast } from '../dynasty/worlds.ts';
+import { FORT, PLAN, barredBy, covered, garrCap, gate, levelOf, maxOf, nameOf, planned, queueBlock, zoneOf, reach, sealed, shield, shields, siegeForecast } from '../dynasty/worlds.ts';
 import { PEOPLES, bond, cultOf } from '../dynasty/culture.ts';
 import { holdout, orbitOf, yearsText } from '../dynasty/ground.ts';
 import { cultureBox, holdBox, peopleBox } from './ground.ts';
@@ -310,7 +310,7 @@ Object.assign(acts, {
     const s = G.s, id = Number(a), f = fitFleet(s, id);
     if (!f) return toast('No rested fleet is free.', 'no');
     delete f.errand; f.auto = false; f.chase = 0;
-    if (f.sys !== id && !orderFleet(s, f, id)) return toast('There is no way there.', 'no');
+    if (f.sys !== id && !orderFleet(s, f, id)) return toast(noWay(s, f, id), 'no');
     f.post = id; toast(`${f.name} takes up its post at ${s.systems[id].name}.`);
   },
   askGive: (a: string) => tell(giveGoods(G.s, Number(a))),
@@ -362,3 +362,8 @@ Object.assign(acts, {
   revokeYes: (a: string) => { revoke(G.s, me(G.s), Number(a)); close(); },
 });
 export const lordLine = (s: State, id: number) => { const l = me(s).lords[id]; return `${n0(l.guard)} of ${n0(guardCap(s, id))}`; };
+/** Why a fleet cannot go there, by the name of the fortress. */
+export function noWay(s: State, f: Fleet, to: number): string {
+  const g = barredBy(s, f, to);
+  return g ? `${g.name} bars the way. Take that fortress first, or go back the way you came.` : 'There is no way there.';
+}

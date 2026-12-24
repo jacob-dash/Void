@@ -13,7 +13,7 @@ export interface FortLevel { name: string; text: string; cap: number; alloy: num
 export const FORT: FortLevel[] = [
   { name: 'Open', text: 'Only the local militia. It stops fleets weaker than itself and shoots them to pieces, no more.', cap: 100, alloy: 0, days: 0 },
   { name: 'Watch post', text: 'A small garrison that has to be fought down before the world can fall.', cap: 200, alloy: 40, days: 15 },
-  { name: 'Gate', text: 'Closes the lanes. Your worlds one jump around it are under its guns: enemies there can only go on to the fortress or back, and cannot take those worlds until it is broken.', cap: 600, alloy: 60, days: 20 },
+  { name: 'Gate', text: 'Closes the lanes until it is taken. Enemies who come here can only go back the way they came. Your worlds one jump around it are under its guns too: enemies there can go on to the fortress or back, and cannot take those worlds first.', cap: 600, alloy: 60, days: 20 },
   { name: 'Gun line', text: 'Your beaten fleets fall back under its guns: 40% of the losses saved within two jumps.', cap: 1100, alloy: 90, days: 28 },
   { name: 'Minefields', text: 'Every enemy fleet loses 8% of its ships the moment it arrives.', cap: 1900, alloy: 130, days: 36 },
   { name: 'Citadel', text: 'Its guns reach two jumps, and the garrison recovers twice as fast. Only on a natural stronghold.', cap: 3000, alloy: 180, days: 45 },
@@ -303,8 +303,11 @@ export function worldTick(s: State): void {
 // ---- Garrisons and closed lanes ------------------------------------------------------------------
 
 export const garrCap = (y: Sys) => (y.owner > 0 ? Math.round((FORT[y.bastion]?.cap ?? 0) * (has(y, 'barracks') ? 1.3 : 1) * (y.hold && y.bastion > 1 ? 1.2 : 1)) : 0);
-/** A gate only holds the lane while enough of its garrison stands. */
-export const gate = (y: Sys) => y.bastion >= 2 && !y.occ && y.owner > 0 && y.garr >= garrCap(y) * 0.2;
+/**
+ * A gate holds its lanes until it is taken, however few of the garrison are left. If the world below holds out
+ * after the station is lost, the lanes are open for as long as somebody keeps the blockade.
+ */
+export const gate = (y: Sys) => y.bastion >= 2 && !y.occ && y.owner > 0 && !(y.land && !y.land.idle);
 /** Can this realm's fleets not fly through here? */
 export const shut = (s: State, y: Sys, realm: number) => gate(y) && y.owner !== realm && hostile(s, y.owner, realm);
 
@@ -327,13 +330,31 @@ export function zones(s: State, realm: number): Map<number, number[]> {
   }
   return out;
 }
-/** Under the guns of a standing fortress next door: cannot be taken before that is broken. */
-export const covered = (s: State, y: Sys, realm: number) => y.owner > 0 && !shut(s, y, realm) && s.systems.some(g => g !== y && g.bastion >= 2 && jumps(s, g.id, y.id) <= zoneOf(g) && crown(s, g.owner) === crown(s, y.owner) && shut(s, g, realm));
+/** Under the guns of a standing fortress next door: cannot be taken before that one is. A fortress stands for itself. */
+export const covered = (s: State, y: Sys, realm: number) => y.owner > 0 && y.bastion < 2 && s.systems.some(g => g !== y && g.bastion >= 2 && jumps(s, g.id, y.id) <= zoneOf(g) && crown(s, g.owner) === crown(s, y.owner) && shut(s, g, realm));
+/** The nearest way out for a fleet that a war, or a new fortress, found inside: the one closest to its home. */
+function exit(s: State, realm: number, from: number, z: Map<number, number[]>): number {
+  const seen = new Set([from]), home = s.realms[realm]?.seat ?? from;
+  let open = [from], best = -1, bd = Infinity;
+  while (open.length) {
+    const next: number[] = [];
+    for (const a of open) for (const b of near(s, a)) {
+      if (seen.has(b)) continue;
+      seen.add(b);
+      if (z.has(b)) next.push(b); else { const d = jumps(s, from, b) + jumps(s, b, home); if (d < bd) { bd = d; best = b; } }
+    }
+    open = next;
+  }
+  return best;
+}
+/** Nobody else would keep the blockade: once this fleet leaves, the fortress shuts behind it. */
+const keeper = (s: State, f: Pick<Fleet, 'id' | 'realm'>, from: number) => { const y = s.systems[from]; return !!y.land && y.bastion >= 2 && !y.occ && hostile(s, y.owner, f.realm) && !s.fleets.some(o => o.id !== f.id && o.sys === from && !o.path.length && !o.rout && !s.realms[o.realm].reaver && hostile(s, o.realm, y.owner)); };
 /** Which way a fleet may move, lane by lane: under a fortress only towards it, or back out the way it came. */
-export function steps(s: State, f: Pick<Fleet, 'realm' | 'came'>, from: number, z = zones(s, f.realm)): (a: number, b: number) => boolean {
-  // A war may find a fleet already inside. In front of the wall itself it still has to turn round first.
-  const caught = z.has(from), out = caught && f.came >= 0 && f.came !== from && (!z.has(f.came) || z.get(from)!.includes(from)) ? f.came : -1;
+export function steps(s: State, f: Pick<Fleet, 'id' | 'realm' | 'came'>, from: number, z = zones(s, f.realm)): (a: number, b: number) => boolean {
+  const alone = keeper(s, f, from), caught = z.has(from) || alone;
+  const out = !caught ? -1 : f.came >= 0 && f.came !== from && (!z.has(f.came) || alone || z.get(from)!.includes(from)) ? f.came : exit(s, f.realm, from, z);
   return (a, b) => {
+    if (alone && a === from) return out < 0 || jumps(s, b, out) < jumps(s, a, out);
     const g = z.get(a);
     if (!g || (a === from && caught && out < 0)) return true;
     if (!g.includes(a) && g.some(k => jumps(s, k, b) < jumps(s, k, a))) return true;
@@ -343,10 +364,22 @@ export function steps(s: State, f: Pick<Fleet, 'realm' | 'came'>, from: number, 
 /** Route for a fleet: closed lanes can be entered, never passed. */
 export function fleetRoute(s: State, f: Fleet, from: number, to: number, cost: (id: number) => number): number[] | null {
   const z = zones(s, f.realm);
-  if (!z.size) return route(s, from, to, cost);
+  if (!z.size && !s.systems[from].land) return route(s, from, to, cost);
   const may = steps(s, f, from, z);
   return route(s, from, to, (id, a) => (may(a, id) ? cost(id) : Infinity));
 }
+/** The fortress that keeps this fleet from getting there (undefined = none does). */
+export function barredBy(s: State, f: Fleet, to: number): Sys | undefined {
+  const mid = f.path.length > 0 && f.t > 0, from = mid ? f.path[0] : f.sys, z = zones(s, f.realm), may = steps(s, mid ? { ...f, came: entry(f, z) } : f, from, z);
+  let a = from;
+  for (const b of route(s, from, to) ?? []) {
+    if (!may(a, b)) { const g = z.get(a); return s.systems[g ? (g.includes(a) ? a : g[0]) : a]; }
+    a = b;
+  }
+  return undefined;
+}
+/** Where a fleet that leaves its system now came in from: that does not change while it is under the guns. */
+export const entry = (f: Fleet, z: Map<number, number[]>) => (!z.has(f.sys) || f.came < 0 || z.has(f.came) ? f.sys : f.came);
 /** Everywhere this fleet could get to without taking a wall first. */
 export function reach(s: State, f: Fleet): Set<number> {
   const seen = new Set([f.sys]), open = [f.sys], may = steps(s, f, f.sys);
