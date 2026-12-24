@@ -10,6 +10,7 @@ import { BUILD, startBuild } from './worlds.ts';
 import { share } from './politics.ts';
 import { submit } from './vassals.ts';
 import { hasDeal } from './deals.ts';
+import { calmTrees, pactBlock, pactReasons } from './pacts.ts';
 import { bestCommander, makeFleet } from './gen.ts';
 import { kin, kill, makeChar, marry, newMinorDyn, opinion, remember, single, sum, type Reason } from './people.ts';
 import { MODS, berths, canPlace } from './station.ts';
@@ -25,20 +26,10 @@ const feel = (s: State, r: Realm, k = 0.5): Reason[] => {
   return v ? [{ v, text: 'What they think of you' }] : [];
 };
 
-export function pactOffer(s: State, r: Realm): Offer {
-  const p = me(s), b = ruler(s, r), out = feel(s, r, 0.8);
-  if (enemiesOf(s, r.id).some(e => enemiesOf(s, p.id).includes(e))) out.push({ v: 25, text: 'Fighting the same enemy' });
-  if (s.league && s.league.target !== p.id && s.league.target !== r.id) out.push({ v: 10, text: 'Everyone needs friends just now' });
-  if (s.league?.members.includes(r.id) && s.league.target === p.id) out.push({ v: -25, text: 'Sworn to the League against you' });
-  if (b.motive === 'safety') out.push({ v: 14, text: 'Wants a quiet border' });
-  if (b.motive === 'crown') out.push({ v: -14, text: 'Would rather stand alone' });
-  if (Object.values(s.chars).some(c => !c.died && c.spouse && c.dyn === r.dyn && s.chars[c.spouse]?.dyn === p.dyn)) out.push({ v: 16, text: 'Joined by marriage' });
-  const ratio = realmPower(s, p.id) / Math.max(200, realmPower(s, r.id));
-  out.push({ v: Math.round(clamp((ratio - 0.8) * 12, -12, 14)), text: ratio > 0.8 ? 'You are worth having' : 'You look weak' });
-  return offer(out, 25, allied(s, p.id, r.id) ? 'Already sworn' : hostile(s, p.id, r.id) ? 'You are at war' : '');
-}
+export const pactOffer = (s: State, r: Realm): Offer => offer(pactReasons(s, r), 25, pactBlock(s, r));
 export function swearPact(s: State, r: Realm): void {
   s.pacts.push([s.player, r.id]);
+  calmTrees(s, s.player, r.id);
   if (s.league?.target === s.player) s.league.members = s.league.members.filter(m => m !== r.id);
   log(s, 'world', `You and ${r.name} swear a pact: attack one, fight both.`, true);
 }

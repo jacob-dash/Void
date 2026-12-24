@@ -1,7 +1,7 @@
 // The card for one person, shared by the Court (your people) and Diplomacy (everyone else).
 
 import {
-  POSTS, adult, age, alive, allied, fullName, hostile, isLord, isRuler, me, ruler, seatOf,
+  POSTS, adult, age, alive, allied, fullName, hostile, isLord, isRuler, me, ruler, pact, vassals, seatOf,
   serves, type Char, type Post, type Realm, type State,
 } from '../dynasty/core.ts';
 import {
@@ -10,6 +10,7 @@ import {
 import { MOTIVE_TEXT, TIE, TRAIT_TEXT, children, heirs, loyalty, loyaltyReasons, memNow, opinion, reasons, remember, single, sum } from '../dynasty/people.ts';
 import { callBanners, lordWish, rebels } from '../dynasty/politics.ts';
 import { sideOf } from '../dynasty/war.ts';
+import { LAPSE, ownWars, pactHolds, pactReasons, toggleSpare } from '../dynasty/pacts.ts';
 import { G, acts, ask, btn, close, esc, fig, go, link, meter, n0, open, realmDot, signed, tip, toast, tone, whyList } from './ctx.ts';
 import { lordLine } from './panels.ts';
 import { freeBlock } from '../dynasty/houses.ts';
@@ -91,11 +92,16 @@ export function card(s: State, c: Char): string {
   if (foreign && top && r.alive) {
     const w = s.wars.find(x => sideOf(x, s.player) && sideOf(x, r.id) === -sideOf(x, s.player));
     if (r.liege === s.player) h += ask('Call them to war', 'call', r.id, callAlly(s, r));
-    else if (allied(s, r.id, s.player)) { h += ask('Call them to war', 'call', r.id, callAlly(s, r)); b.push(btn('End the pact', 'unpact', r.id, { cls: 'danger' })); }
+    else if (allied(s, r.id, s.player)) {
+      h += ask('Call them to war', 'call', r.id, callAlly(s, r));
+      if (!r.liege) { const v = pactHolds(s, r); h += `<div class="kv"${tip(`${whyList(pactReasons(s, r))}<span class="soft">Below ${LAPSE} they look for a way out. Your vassals leave them alone while it lasts.</span>`)}><span>What holds the pact</span><b class="${v < LAPSE ? 'bad' : v < 10 ? 'warn' : 'ok'}">${signed(v)}</b></div>`; }
+      b.push(btn('End the pact', 'unpact', r.id, { cls: 'danger' }));
+    }
     else h += ask('Swear a pact', 'pact', r.id, pactOffer(s, r));
     if (!serves(s, r.id, s.player)) h += ask('Ask them to become your vassal', 'fealty', r.id, fealtyOffer(s, r)) + dealBox(s, r);
     b.push(btn(`Send a gift (${giftCost} cr)`, 'gift', r.id, { off: me(s).credits < giftCost ? `Needs ${giftCost} credits` : hostile(s, r.id, s.player) ? 'You are at war' : '' }));
     if (!r.liege && !allied(s, r.id, s.player)) b.push(btn('Call a coalition', 'coalition', r.id, { tip: coalitionBlock(s, r) || 'See who would march with you, and why.' }));
+    if (vassals(s, s.player).length && !serves(s, r.id, s.player) && !pact(s, r.id, s.player)) { const on = !!me(s).spare?.includes(r.id); h += `<div class="check ${on ? 'on' : ''}" data-act="spare" data-a="${r.id}"${tip('Your vassals start no wars against them, whatever their oath allows.')}><i></i><div class="grow">Off limits to my vassals</div></div>`; }
     b.push(w ? btn('Peace table', 'peace', w.id, { cls: 'primary' }) : btn('Declare war', 'war', r.id, { cls: 'danger', off: warBlock(s, r) }));
   }
   if (single(s, c) && (mine || foreign) && (mine ? c.dyn === me(s).dyn : true)) b.push(btn('Arrange a marriage', 'match', c.id));
@@ -127,6 +133,7 @@ Object.assign(acts, {
   },
   gift: (a: string) => { const no = gift(G.s, realm(a)); if (no) toast(no, 'no'); else deal(); },
   pact: (a: string) => agreed(pactOffer(G.s, realm(a)), () => swearPact(G.s, realm(a))),
+  spare: (a: string) => { const r = realm(a); if (!r?.alive) return; const on = toggleSpare(G.s, r.id), busy = on && vassals(G.s, G.s.player).filter(v => ownWars(G.s, v).some(w => w.def.includes(r.id))); toast(on ? `Your vassals will leave ${r.name} alone.${busy && busy.length ? ` ${busy.map(v => v.name).join(', ')} is at war with them already: call them off on their page.` : ''}` : `Your vassals may do as they like about ${r.name}.`); },
   unpact: (a: string) => breakPact(G.s, realm(a)),
   fealty: (a: string) => agreed(fealtyOffer(G.s, realm(a)), () => { const c = ruler(G.s, realm(a)); acceptFealty(G.s, realm(a)); toast(`${c.name} kneels. ${realm(a).name} is your vassal now.`); }),
   call: (a: string) => agreed(callAlly(G.s, realm(a)), () => doCallAlly(G.s, realm(a))),

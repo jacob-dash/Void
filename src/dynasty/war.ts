@@ -18,6 +18,7 @@ import { answers, submit, unbind } from './vassals.ts';
 import { turnVassals } from './compact.ts';
 import { bestPromise, claimOn, throneCost } from './claims.ts';
 import { dropDeals, guards } from './deals.ts';
+import { fearful, raids, takeNote, torn } from './pacts.ts';
 
 export const sideOf = (w: War, r: number): 1 | -1 | 0 => (w.att.includes(r) ? 1 : w.def.includes(r) ? -1 : 0);
 /** War score from realm r's point of view. */
@@ -49,6 +50,7 @@ export function startWar(s: State, att: number, def: number, goal: Goal): War | 
     for (const r of Object.values(s.realms)) if (r.alive && !r.reaver && r.id !== att) remember(s, ruler(s, r), ruler(s, a), -25, `Broke a sworn pact with ${d.name}`, 15);
   }
   s.wars.push(w);
+  if (goal.kind === 'claim' || goal.kind === 'fealty' || goal.kind === 'throne') { a.began = [...(a.began ?? []).slice(-5), s.day]; takeNote(s, a, d); }
   dropDeals(s, att, def);
   a.lastWar = d.lastWar = s.day;
   if (goal.kind !== 'freedom') remember(s, ruler(s, d), ruler(s, a), -15, 'Declared war on us', 8);
@@ -72,6 +74,15 @@ export function startWar(s: State, att: number, def: number, goal: Goal): War | 
   for (const r of Object.values(s.realms)) {
     if (!r.alive || r.reaver || w.att.includes(r.id) || w.def.includes(r.id) || crown(s, r.id) === crown(s, att) || crown(s, r.id) === crown(s, def)) continue;
     if (s.league && s.league.target === def && s.league.members.includes(att) && s.league.members.includes(r.id)) { joinWar(s, w, r.id, 1); continue; }
+    // A vassal's quarrel does not set its crown's friends against it.
+    if (a.liege && pact(s, r.id, crown(s, att))) continue;
+    // Sworn to both: whoever attacks one friend loses the other, or shows what the pact was worth.
+    if (pact(s, r.id, def) && pact(s, r.id, att)) {
+      if (r.id === s.player && !s.autopilot) queueEvent(s, 'callToArms', { war: w.id, ally: def, foe: att });
+      else if (goal.kind !== 'freedom' && torn(s, r, a, d) && !hostage(s, r.id, att)) { joinWar(s, w, r.id, -1); remember(s, ruler(s, r), ruler(s, a), -20, `Attacked ${d.name}, who was sworn to us both`, 10); }
+      else { s.pacts = s.pacts.filter(p => !(p.includes(r.id) && p.includes(def))); remember(s, ruler(s, d), ruler(s, r), -20, 'Left me to fight alone', 10); }
+      continue;
+    }
     if (allied(s, r.id, def) && !allied(s, r.id, att) && !hostage(s, r.id, att)) {
       if (r.id === s.player && !s.autopilot) queueEvent(s, 'callToArms', { war: w.id, ally: def, foe: att });
       else if (r.weary < 60) joinWar(s, w, r.id, -1);
@@ -80,8 +91,12 @@ export function startWar(s: State, att: number, def: number, goal: Goal): War | 
       else if (r.weary < 30 && chance(s, 0.4)) joinWar(s, w, r.id, 1);
     }
   }
+  // The next in line does not always wait for its turn.
+  if ((goal.kind === 'claim' || goal.kind === 'fealty') && raids(s, a) > 1) for (const r of fearful(s, a, d)) if (!sideOf(w, r.id) && !hostage(s, r.id, att) && chance(s, FEAR)) { log(s, 'war', `${r.name} fears to be next.`, att === s.player); joinWar(s, w, r.id, -1); }
   return w;
 }
+/** Chance that a realm which could be next comes to the help of its neighbour. */
+export const FEAR = 0.4;
 function callVassals(s: State, w: War, r: number, side: 1 | -1): void {
   for (const v of vassals(s, r)) if (!sideOf(w, v.id) && answers(s, v, side === -1)) joinWar(s, w, v.id, side);
 }
@@ -89,6 +104,9 @@ export function joinWar(s: State, w: War, r: number, side: 1 | -1): void {
   if (sideOf(w, r)) return;
   const foes = side === 1 ? w.def : w.att, mates = side === 1 ? w.att : w.def;
   if (mates.some(m => warBetween(s, m, r)) || foes.some(f => crown(s, f) === crown(s, r))) return;
+  // A vassal does not fight its crown's friends in somebody else's war.
+  const top = crown(s, r);
+  if (top !== r && !sideOf(w, top) && foes.some(f => pact(s, top, crown(s, f)))) return;
   s.pacts = s.pacts.filter(p => !(p.includes(r) && foes.some(f => p.includes(f))));
   for (const f of foes) dropDeals(s, r, f);
   // The crown speaks for its vassals, at the peace table too.

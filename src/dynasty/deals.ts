@@ -12,6 +12,7 @@ import { roomUnder } from './vassals.ts';
 import { give, hostage } from './war.ts';
 import { gate } from './worlds.ts';
 import { survey } from './trade.ts';
+import { offLimits } from './pacts.ts';
 
 const offer = (reasons: Reason[], block = ''): Offer => ({ ok: !block && sum(reasons) >= 0, reasons, block });
 export const hasDeal = (s: State, kind: 'trade' | 'guard', a: number, b: number) => !!s.deals?.some(d => d.kind === kind && ((d.a === a && d.b === b) || (kind === 'trade' && d.a === b && d.b === a)));
@@ -111,10 +112,12 @@ export function urgeOffer(s: State, v: Realm, t: Realm): Offer {
   if (has(b, 'craven') || b.motive === 'safety') out.push({ v: -16, text: 'Wants a quiet life' });
   if (roomUnder(s, v)) out.push({ v: 8, text: 'May keep them as a vassal' });
   if (v.weary > 15) out.push({ v: -Math.round(v.weary / 2), text: 'Tired of war' });
-  return offer(out, enemiesOf(s, v.id).length ? 'At war already' : sameCrown(s, v.id, t.id) ? 'Under one crown' : allied(s, v.id, t.id) || allied(s, s.player, t.id) ? 'There is a pact' : hostage(s, v.id, t.id) ? 'A ward of theirs is held there' : !neighbours(s, v.id).includes(t.id) ? 'No border with them' : '');
+  return offer(out, enemiesOf(s, v.id).length ? 'At war already' : sameCrown(s, v.id, t.id) ? 'Under one crown' : allied(s, v.id, t.id) || offLimits(s, v, t) ? 'You gave your word to leave them alone' : hostage(s, v.id, t.id) ? 'A ward of theirs is held there' : !neighbours(s, v.id).includes(t.id) ? 'No border with them' : '');
 }
 export function urge(s: State, v: Realm, t: Realm): boolean {
   if (!declare(s, v.id, t.id, { kind: 'fealty' })) return false;
+  // Everybody knows whose war it is.
+  me(s).began = [...(me(s).began ?? []).slice(-5), s.day];
   remember(s, ruler(s, t), ruler(s, me(s)), -18, `Sent ${v.name} against us`, 10);
   log(s, 'war', `At your word ${v.name} marches on ${t.name}. What they win is theirs, under your crown.`, true);
   return true;

@@ -98,6 +98,13 @@ export function nextStep(s: State, y: Sys, plan: Plan): Build | '' {
   for (const k of PLAN[plan].steps) { want[k] = (want[k] ?? 0) + 1; const n = levelOf(y, k); if (n < want[k]! && n < maxOf(y, k) && (n || !full)) return k; }
   return '';
 }
+/** What a world is good for if nobody has said: walls where they shut land off, a port where lanes meet, else works. */
+export function purpose(s: State, y: Sys): Exclude<Plan, ''> {
+  if (y.plan) return y.plan;
+  return y.id !== s.realms[y.owner]?.seat && shields(s, y.owner, y.id).length > (y.hold ? 0 : 1) ? 'fortress' : near(s, y.id).length >= 4 ? 'hub' : 'industry';
+}
+/** Does this world of the player's build itself up? Its own switch wins over the one for the whole realm. */
+export const selfBuilt = (s: State, y: Sys) => y.auto ?? (!!y.plan || !!s.realms[y.owner]?.autoBuild?.worlds);
 /** What plans leave in the store. */
 export const RESERVE = 40;
 
@@ -139,9 +146,9 @@ export function worldTick(s: State): void {
   const me = s.realms[s.player];
   // Ships on order come before walls.
   if (day % 5 || s.autopilot || !me || me.orders.length || me.autoBuild?.worlds) return;
-  const list = s.systems.filter(y => y.owner === me.id && !y.lord && y.plan && !y.job && !y.occ).sort((a, b) => (a.plan === 'fortress' ? 0 : 1) - (b.plan === 'fortress' ? 0 : 1) || used(a) - used(b));
+  const list = s.systems.filter(y => y.owner === me.id && !y.lord && selfBuilt(s, y) && !y.job && !y.occ).sort((a, b) => (a.plan === 'fortress' ? 0 : 1) - (b.plan === 'fortress' ? 0 : 1) || used(a) - used(b));
   for (const y of list) {
-    const k = nextStep(s, y, y.plan);
+    const k = nextStep(s, y, purpose(s, y));
     if (!k) continue;
     if (me.alloy < buildCost(y, k).alloy + RESERVE) return;
     startBuild(s, me, y, k);

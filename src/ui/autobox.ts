@@ -4,9 +4,9 @@ import { me, type State } from '../dynasty/core.ts';
 import { KEEP, KINDS, nextUp, order, short, type Kind } from '../dynasty/auto.ts';
 import { G, acts, btn, esc, tip } from './ctx.ts';
 
-const NAME: Record<Kind, string> = { worlds: 'Worlds', ships: 'Ships', rooms: 'Station rooms' };
+const NAME: Record<Kind, string> = { worlds: 'All worlds', ships: 'Ships', rooms: 'Station rooms' };
 const WHY: Record<Kind, string> = {
-  worlds: 'Builds up every world you rule yourself. A world with a plan follows it. The others get walls where a gate would shut land off, a port where four or more lanes meet, and works everywhere else.',
+  worlds: 'Builds up every world you rule yourself. Each world also has a switch of its own, on its screen and under Station, Worlds. A world with a plan follows it. The others get walls where a gate would shut land off, a port where four or more lanes meet, and works everywhere else.',
   ships: 'Adds wings one at a time in the mix your house favours, up to what a realm your size can feed. More in a war.',
   rooms: 'Builds the room the station lacks most, where people like it best: power, food, berths, beds, a Commons.',
 };
@@ -24,5 +24,7 @@ export function autoBox(s: State): string {
 }
 acts.autoBuild = a => {
   const r = me(G.s), now = r.autoBuild ?? { worlds: false, ships: false, rooms: false }, all = KINDS.every(k => now[k]);
+  // This is the switch for every world: it overrules the ones on single worlds.
+  if (a === 'all' || a === 'worlds') for (const y of G.s.systems) if (y.owner === G.s.player) delete y.auto;
   r.autoBuild = a === 'all' ? { ...now, worlds: !all, ships: !all, rooms: !all } : { ...now, [a]: !now[a as Kind] };
 };

@@ -10,6 +10,7 @@ import { pretenders } from '../dynasty/houses.ts';
 import { declare, pickTerms, warGoal } from '../dynasty/politics.ts';
 import { canKneel, spoils, turns, crossfire, favour, goalText, makePeace, noTerms, peaceReasons, sideOf, sideShips, termCost, wardFrom, withdraw, type Report, type Terms } from '../dynasty/war.ts';
 import { PROMISE, candidate, claimOn, hosted, promiseOffer, throneCost } from '../dynasty/claims.ts';
+import { fearful, pactsOf, raids, torn } from '../dynasty/pacts.ts';
 import { wouldTurn } from './affairs.ts';
 import { sidePower } from '../battle/setup.ts';
 import type { SideInfo } from '../battle/ui/hud.ts';
@@ -46,7 +47,7 @@ acts.war = (a, b) => {
   goal = sworn_() ? { kind: 'league' } : named ? press(named.c) : warGoal(s, s.player, r.id);
   open(() => {
     if (!r.alive) return '';
-    const list = claims(s, r).slice(0, 6), friends = s.pacts.filter(p => p.includes(r.id) && !p.includes(s.player)).map(p => s.realms[p[0] === r.id ? p[1] : p[0]]);
+    const list = claims(s, r).slice(0, 6), both = pactsOf(s, r.id).map(x => s.realms[x]).filter(o => pact(s, o.id, s.player)), friends = pactsOf(s, r.id).filter(x => x !== s.player).map(x => s.realms[x]).filter(o => !both.includes(o) || torn(s, o, me(s), r)), next = raids(s, me(s)) + 1, scared = next > 1 ? fearful(s, me(s), r).filter(o => !pactsOf(s, r.id).includes(o.id)) : [];
     const sworn = [...vassals(s, r.id), ...(r.liege && r.liege !== s.player ? [s.realms[r.liege], ...vassals(s, r.liege).filter(v => v.id !== r.id)] : [])];
     friends.push(...sworn);
     const mine = realmPower(s, s.player), theirs = realmPower(s, r.id) + friends.reduce((n, f) => n + realmPower(s, f.id), 0);
@@ -58,7 +59,7 @@ acts.war = (a, b) => {
         + (on ? `<div class="promise">${PROMISE.map((p, i) => { const o = promiseOffer(s, c, me(s), i); return `<div class="check ${goal?.kind === 'throne' && goal.oath === i ? 'on' : ''} ${o.ok ? '' : 'off'}" ${o.ok ? `data-act="promise" data-a="${i}"` : ''}${tip(whyList(o.reasons))}><i></i><div class="grow">${esc(c.name)} ${o.ok ? 'swears' : 'will not swear'}: <b>${p.name}</b><small style="display:block">${p.text}</small></div></div>`; }).join('')}</div>` : '');
     }).join('')}${sworn_() ? row(true, 'none', '', 'March with the coalition', `${s.league!.members.filter(m => m !== s.player).map(m => esc(s.realms[m].name)).join(', ')} join in on the first day`) : list.map(id => { const y = s.systems[id]; return row(goal?.kind === 'claim' && goal.sys === id, 'aim', id, y.name, `${y.kind}, richness ${y.rich}${near(s, id).some(n => s.systems[n].owner === s.player) ? ', on your border' : ''}`); }).join('')}
     ${sworn_() ? '' : row(goal?.kind === 'fealty', 'aim', 'fealty', 'Make them kneel', 'They keep their lands and become your vassal')}
-    <p>${sworn_() ? 'Win clearly and their strongest governor breaks loose as well. Unhappy vassals of theirs may change sides at once.' : 'The system you name is cheap to ask for at the peace table. Everything else costs more.'} ${r.liege === s.player ? '<span class="bad">They are your vassal. Your other vassals will not forget it.</span>' : ''}${pact(s, r.id, s.player) ? '<span class="bad">You have a pact with them. Everyone will hear that you broke it.</span>' : ''}</p>
+    <p>${sworn_() ? 'Win clearly and their strongest governor breaks loose as well. Unhappy vassals of theirs may change sides at once.' : 'The system you name is cheap to ask for at the peace table. Everything else costs more.'} ${r.liege === s.player ? '<span class="bad">They are your vassal. Your other vassals will not forget it.</span>' : ''}${pact(s, r.id, s.player) ? '<span class="bad">You have a pact with them. Everyone will hear that you broke it.</span>' : ''}${both.map(o => ` <span class="bad">${esc(o.name)} is sworn to you both, and will ${friends.includes(o) ? 'fight for them' : 'stay out of it'}.</span>`).join('')}${next > 1 && !sworn_() ? ` <span class="warn">This would be war number ${next} that you began in eight years. Their neighbours and your friends are counting.${scared.length ? ` ${scared.map(o => esc(o.name)).join(' and ')} may come to their help, for fear of being next.` : ''}</span>` : ''}</p>
     <div class="row end">${btn('Not now', 'close')}${btn('Declare war', 'warYes', r.id, { cls: 'primary', off: goal ? '' : 'Choose a reason' })}</div>`;
   });
 };

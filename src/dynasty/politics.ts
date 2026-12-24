@@ -9,12 +9,13 @@ import { CLAIM, HAULER, depotFor, haulersNeeded, jumps, orderFleet, queueWing, t
 import { FORT_MAX, buildBlock, buildCost, covered, gate, maxOf, nextStep, reach, shields, siegeNeed, startBuild, styleOf, wall } from './worlds.ts';
 import { roomUnder, submit, vassalTick } from './vassals.ts';
 import { bestPromise, candidate, exileTick, hosted, passedBy } from './claims.ts';
-import { guards, signTrade, tradeOffer } from './deals.ts';
+import { guards, hasDeal, signTrade, tradeOffer } from './deals.ts';
 import { shock } from './law.ts';
+import { LAPSE, PACTS, offLimits, pactHolds, pactsOf, threat } from './pacts.ts';
 import { crownReach, crownTick } from './compact.ts';
 import { SURVEY, choked, setToll, survey } from './trade.ts';
 import { nature, sitsAt, wealthy, type Nature } from './minds.ts';
-import { POST_IDS, freeSeats, halve, seat } from './actions.ts';
+import { POST_IDS, freeSeats, halve, pactOffer, seat } from './actions.ts';
 import { border, exposed, fronts, guardTick, strengthMap } from './fronts.ts';
 import { bestCommander, bestFor, buildWings, makeFleet, openSector, wantedClass } from './gen.ts';
 import {
@@ -286,7 +287,7 @@ export function warGoal(s: State, r: number, n: number): Goal {
 /** Above about 1.7 they start looking for a day to attack. */
 export function warWish(s: State, r: Realm, n: Realm): number {
   const a = ruler(s, r), b = ruler(s, n);
-  if (allied(s, r.id, n.id) || hostage(s, r.id, n.id) || warBetween(s, r.id, n.id)) return -99;
+  if (allied(s, r.id, n.id) || offLimits(s, r, n) || hostage(s, r.id, n.id) || warBetween(s, r.id, n.id)) return -99;
   // They count what they can see on this border, and only a little of what is far away.
   const gap = exposed(s, n.id, r.id);
   const mind = nature(s, r, a);
@@ -302,6 +303,7 @@ export function warWish(s: State, r: Realm, n: Realm): number {
   let w = clamp((ratio - 1) * 2, -4, 2.2) - opinion(s, a, b) / 24;
   if (a.motive === 'vengeance' && a.mem.some(m => m.dyn === b.dyn && m.v < -20)) w += 1.6;
   if (n.id !== s.player && hosted(s, r.id).some(x => x.realm.id === n.id)) w += 0.6;
+  if (hasDeal(s, 'trade', crown(s, r.id), crown(s, n.id))) w -= 0.8;
   if (a.motive === 'crown') w += 0.9;
   if (a.motive === 'glory') w += ratio > 0.7 && ratio < 1.6 ? 1.2 : -0.4;
   if (a.motive === 'wealth') w += held(s, n.id).some(y => y.kind === 'trade' && y.id !== n.seat) ? 0.9 : 0;
@@ -326,6 +328,8 @@ export function pactReason(s: State, a: Realm, b: Realm): boolean {
   if (enemiesOf(s, a.id).some(e => enemiesOf(s, b.id).includes(e))) return true;
   if (s.league && s.league.members.includes(a.id) && s.league.members.includes(b.id)) return true;
   if (inLaw(s, ruler(s, a), ruler(s, b))) return true;
+  // The small stand together when somebody big lives next to both.
+  if (threat(s, a, b)) return true;
   // Liking alone holds only while somebody remembers what the pact was for.
   if (s.day - Math.max(a.lastWar, b.lastWar) > 10 * YEAR) return false;
   return opinion(s, ruler(s, a), ruler(s, b)) > 48 && opinion(s, ruler(s, b), ruler(s, a)) > 48;
@@ -336,7 +340,14 @@ function foreign(s: State, r: Realm): void {
   for (const p of s.pacts.slice()) {
     if (p[0] !== r.id && p[1] !== r.id) continue;
     const o = s.realms[p[0] === r.id ? p[1] : p[0]];
-    if ((o.id === s.player && !s.autopilot) || pactReason(s, r, o) || !chance(s, 0.03)) continue;
+    if (o.id === s.player && !s.autopilot) {
+      // Their word to the player lasts as long as the reasons for it.
+      if (pactHolds(s, r) >= LAPSE || enemiesOf(s, r.id).some(e => enemiesOf(s, o.id).includes(e)) || !chance(s, pactHolds(s, r) < -25 ? 0.15 : 0.07)) continue;
+      s.pacts = s.pacts.filter(x => x !== p);
+      log(s, 'world', `${r.name} ends its pact with you. The reasons for it are gone.`, true);
+      continue;
+    }
+    if (pactReason(s, r, o) || !chance(s, 0.03)) continue;
     s.pacts = s.pacts.filter(x => x !== p);
     log(s, 'world', `${r.name} and ${o.name} let their pact lapse.`);
   }
@@ -344,15 +355,17 @@ function foreign(s: State, r: Realm): void {
   // Friends: a common threat or real liking.
   for (const n of near2) {
     // The crown speaks for its vassals.
-    if (r.liege || n.liege || allied(s, r.id, n.id) || warBetween(s, r.id, n.id) || s.pacts.filter(p => p.includes(r.id)).length >= 2) continue;
+    if (r.liege || n.liege || allied(s, r.id, n.id) || warBetween(s, r.id, n.id)) continue;
     if ((n.id !== s.player || s.autopilot) && chance(s, 0.03) && opinion(s, boss, ruler(s, n)) > 5 && tradeOffer(s, n, r).ok && tradeOffer(s, r, n).ok) signTrade(s, n, r);
-    const why = pactReason(s, r, n);
     if (n.id === s.player && !s.autopilot) {
       if (opinion(s, boss, ruler(s, n)) > 5 && chance(s, 0.03) && !s.events.length && (s.told.treaty ?? 0) < s.day && tradeOffer(s, r).ok) { s.told.treaty = s.day + 3 * YEAR; queueEvent(s, 'treaty', { realm: r.id }); }
-      if (opinion(s, boss, ruler(s, n)) > 35 && chance(s, 0.05) && !s.events.length) queueEvent(s, 'pactOffer', { realm: r.id });
+      if ((s.told.pactAsk ?? 0) < s.day && chance(s, 0.05) && !s.events.length && pactOffer(s, r).ok) { s.told.pactAsk = s.day + 3 * YEAR; queueEvent(s, 'pactOffer', { realm: r.id }); }
       continue;
     }
-    if (why && opinion(s, boss, ruler(s, n)) > 22 && opinion(s, ruler(s, n), boss) > 22 && chance(s, 0.12)) {
+    if (pactsOf(s, r.id).length >= PACTS || pactsOf(s, n.id).length >= PACTS) continue;
+    const like = Math.min(opinion(s, boss, ruler(s, n)), opinion(s, ruler(s, n), boss));
+    // Fear makes friends of people who are hardly fond of each other.
+    if (like > -8 && (like > 22 ? pactReason(s, r, n) : threat(s, r, n)) && chance(s, 0.2)) {
       s.pacts.push([r.id, n.id]);
       log(s, 'world', `${r.name} and ${n.name} swear a pact.`);
     }

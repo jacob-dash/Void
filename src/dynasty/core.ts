@@ -106,6 +106,8 @@ export interface Sys {
   job: { kind: Build; left: number; total: number } | null;
   /** What the owner wants this world to become; it builds itself up when there is alloy. */
   plan: Plan;
+  /** Does this world build itself up? Missing = as the realm does. */
+  auto?: boolean;
   /** Supply stored here; -1 means there is no depot. */
   depot: number;
   owner: number;
@@ -203,6 +205,10 @@ export interface Realm {
   autoBuild?: AutoBuild;
   /** Institutions of a free crown: the step reached, and percent to the next. */
   law?: { level: number; grow: number };
+  /** Days it began a war of conquest, the last few. */
+  began?: number[];
+  /** Realms its vassals were told to leave alone. */
+  spare?: number[];
   /** Realm this one broke away from. */
   from: number;
   lastWar: number;

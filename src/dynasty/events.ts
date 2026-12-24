@@ -7,7 +7,7 @@ import {
   type Char, type Ev, type Post, type Realm, type Skill, type State,
 } from './core.ts';
 import {
-  POST_IDS, acceptFealty, freeSeats, seat, doExecute, doRansom, doRecruit, doRelease, matchOffer, matches, ransomPrice, recruitOffer, swearPact, wed,
+  POST_IDS, acceptFealty, freeSeats, seat, doExecute, doRansom, doRecruit, doRelease, matchOffer, matches, ransomPrice, pactOffer, recruitOffer, swearPact, wed,
 } from './actions.ts';
 import { FORT, FORT_MAX, buildBlock, buildCost, startBuild } from './worlds.ts';
 import { fronts } from './fronts.ts';
@@ -17,6 +17,7 @@ import { hostage, joinWar, makePeace, release, secede, startWar, termCost, type 
 import { defect, rebels, satisfy } from './politics.ts';
 import { CHARTER_YEARS, blocName, blocRatio, grantCharter, riseUp, splitBloc, splitCost } from './compact.ts';
 import { TREATY, setToll } from './trade.ts';
+import { pactBlock } from './pacts.ts';
 import { moveTo } from './claims.ts';
 import { dropDeals, signTrade, tradeOffer } from './deals.ts';
 import { WISH, breakAway, easeOath, letGo, oathReasons, unbind, type Wish } from './vassals.ts';
@@ -274,7 +275,7 @@ export const EVENTS: Record<string, Maker> = {
       text: `${N(s, b)} has ${n} system${n > 1 ? 's' : ''} left and no friends. ${cap(they(b))} offers you fealty in return for your protection, and would go on ruling ${n > 1 ? 'those lands' : 'that land'} as your vassal.`,
       opts: [
         { label: 'Accept', hint: `${r.name} rules on under your crown, pays tribute and fights in your wars.`, go: () => acceptFealty(s, r) },
-        { label: 'Offer friendship instead', hint: 'They stay free and grateful.', go: () => { remember(s, b, boss(s), 40, 'Could have swallowed us and did not', 20, true); if (!allied(s, r.id, s.player)) swearPact(s, r); } },
+        { label: 'Offer friendship instead', hint: 'They stay free and grateful.', go: () => { remember(s, b, boss(s), 40, 'Could have swallowed us and did not', 20, true); if (!pactBlock(s, r)) swearPact(s, r); } },
         { label: 'Decline', go: () => { remember(s, b, boss(s), -8, 'Turned us away', 5); } },
       ],
     };
@@ -537,7 +538,7 @@ export const EVENTS: Record<string, Maker> = {
   // ---- Neighbours -----------------------------------------------------------------------------
   pactOffer(s, d) {
     const r = s.realms[id(d, 'realm')];
-    if (!r?.alive || allied(s, r.id, s.player) || hostile(s, r.id, s.player)) return null;
+    if (!r?.alive || pactBlock(s, r)) return null;
     const foes = enemiesOf(s, r.id).map(x => s.realms[x].name);
     return {
       title: `${r.name} offers a pact`, tone: 'court', faces: [r.ruler, boss(s).id],
@@ -725,7 +726,7 @@ export function storyTick(s: State): void {
     if (o < -25 && !allied(s, r.id, p.id)) add('sabotage', 1.2, { realm: r.id }, 9 * YEAR);
     const run = Object.values(s.chars).find(c => !c.died && c.realm === r.id && c.id !== r.ruler && !c.heldBy && !isLord(s, c) && adult(s, c) && age(s, c) < 50 && opinion(s, c, ruler(s, r)) < -8);
     if (run) add('runaway', 1.2, { realm: r.id, who: run.id }, 7 * YEAR);
-    if (!allied(s, r.id, p.id) && !hostile(s, r.id, p.id) && o > 32) add('pactOffer', 1.5, { realm: r.id }, 4 * YEAR);
+    if (o > 15 && pactOffer(s, r).ok) add('pactOffer', 1, { realm: r.id }, 4 * YEAR);
   }
   if (s.wars.length) {
     const w = pick(s, s.wars), y = s.systems.find(q => q.occ && !w.att.concat(w.def).includes(p.id));
