@@ -13,6 +13,7 @@ import { charter, crownReach, dues, leaveBloc, overReach } from './compact.ts';
 import { RESPECT, level, shake } from './law.ts';
 import { ANGER } from './order.ts';
 import { give, quitWar, secede, sideOf, startWar } from './war.ts';
+import { closeness, isHead, realmCult } from './culture.ts';
 
 /** Share of everything a vassal produces that goes to the crown. */
 export const TRIBUTE = [0.12, 0.26, 0.42];
@@ -122,6 +123,9 @@ export function oathReasons(s: State, v: Realm): Reason[] {
   else out.push({ v: o.tax === 1 ? -4 : has(c, 'greedy') ? -30 : -20, text: o.tax === 1 ? 'Pays tribute' : 'Heavy tribute' });
   if (o.duty !== 1) out.push({ v: o.duty ? -7 : 8, text: o.duty ? 'Has to fight in every war of the crown' : 'Left out of the wars of the crown' });
   out.push(o.wars ? { v: hot ? 10 : 4, text: 'Free to pick their own fights' } : { v: hot ? -12 : -3, text: 'Not allowed wars of their own' });
+  const near2 = closeness(realmCult(s, v), realmCult(s, top));
+  if (near2 === 2 && isHead(s, top)) out.push({ v: 8, text: 'You are the head of our people' });
+  else if (!near2) out.push({ v: -8, text: 'You are not one of us' });
   if (has(c, 'ambitious')) out.push({ v: -12, text: 'Ambitious' });
   if (has(c, 'content')) out.push({ v: 14, text: 'Content' });
   const q = realmPower(s, v.id) / Math.max(200, realmPower(s, top.id));

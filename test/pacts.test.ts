@@ -33,7 +33,7 @@ test('a pact needs more than gifts, and nobody keeps more than two', () => {
   // And in the end they leave by themselves, without being asked.
   for (const r of list) for (const c of Object.values(s.chars)) if (c.realm === r.id) c.mem = [];
   for (const r of list) like(s, r, p, -60);
-  for (let i = 0; i < 12 * YEAR && pactsOf(s, p.id).length; i++) { for (const r of list) if (r.alive) like(s, r, p, -5); tick(s); s.events = []; }
+  for (let i = 0; i < 12 * YEAR && pactsOf(s, p.id).length; i++) { for (const r of list) if (r.alive) like(s, r, p, -5); tick(s); s.events = []; s.wars = []; }
   assert.equal(pactsOf(s, p.id).length, 0);
 });
 test('vassals leave the friends of their crown alone', () => {

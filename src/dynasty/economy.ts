@@ -11,6 +11,8 @@ import { bestCommander, buildWings, makeFleet } from './gen.ts';
 export { jumps };
 import { aboard, berths, morale } from './station.ts';
 import { CITY_TAX, EXCHANGE, FARM, STORE, count, fleetRoute, has as built, levelOf, shut, steps, zones } from './worlds.ts';
+import { WAYS, bond, waysOf } from './culture.ts';
+import { armyPay } from './ground.ts';
 
 export const VALUE: Record<Good, number> = { food: 0.8, ore: 0.9, fuel: 1, trade: 1.7 };
 /** Market prices per unit. Free traders always deal, never kindly. */
@@ -184,6 +186,7 @@ export function economyTick(s: State): void {
       continue;
     }
     r.credits -= upkeep(y) * (y.lord ? 0.5 : 1);
+    if (y.cult && bond(s, y, r) < 2) r.credits -= WAYS[waysOf(s, y)].cost;
     if (y.extra || y.city) {
       const k = r.id === s.player ? cheer : 1;
       if (y.city) r.credits += CITY_TAX * y.city * (y.lord ? 0.5 : 1);
@@ -213,7 +216,7 @@ export function economyTick(s: State): void {
     let pts = 0;
     for (const f of s.fleets) if (f.realm === r.id && !f.levy) { wings += payOf(s, f); pts += points(f.ships); }
     r.peak = Math.max(pts, r.peak * 0.9995);
-    r.credits += 1.1 - wings - r.haulers * 0.03 + (besieged ? 0 : s.trade.pay[r.id] ?? 0) + (s.trade.toll[r.id] ?? 0);
+    r.credits += 1.1 - wings - armyPay(s, r) - r.haulers * 0.03 + (besieged ? 0 : s.trade.pay[r.id] ?? 0) + (s.trade.toll[r.id] ?? 0);
     const spare = r.credits - purseOf(s, r);
     if (spare > 0) r.credits -= spare * LEAK;
     r.weary = clamp(r.weary - (enemiesOf(s, r.id).length ? 0.01 : 0.12), 0, 100);
@@ -264,6 +267,9 @@ export function economyTick(s: State): void {
 
 /** Give idle haulers something to do: armies first, then freight, then depots. */
 function dispatch(s: State, r: Realm): void {
+  // Nobody flies out from under a blockade.
+  const home = s.systems[r.seat];
+  if (home.land && !home.land.idle) return;
   let free = r.haulers - haulersBusy(s, r.id);
   if (free <= 0) return;
   for (const f of s.fleets) {
@@ -531,7 +537,7 @@ export function moveTick(s: State): void {
   for (const f of s.fleets) {
     if (!f.path.length) { f.rout = false; continue; }
     const t = stop.get(f);
-    if (t !== undefined && t < f.t + pace(f)) { f.t = t; continue; }
+    if (t !== undefined && t < f.t + pace(f)) { f.t = Math.min(t, JUMP - 0.01); continue; }
     f.t += pace(f);
     if (f.t < JUMP) continue;
     f.t = 0;

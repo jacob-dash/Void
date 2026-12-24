@@ -3,6 +3,7 @@
 // per galaxy, the colours only when land changes hands, and the picture only when the view moves.
 
 import { crown, type State } from '../dynasty/core.ts';
+import { PEOPLES, cultOf } from '../dynasty/culture.ts';
 
 /** Space further than this from any system belongs to nobody at all. */
 const REACH = 165;
@@ -66,6 +67,7 @@ export class Land {
   private cell: Edge[][] = [];
   private areas: Area[] = [];
   private held: { path: Path2D; color: string }[] = [];
+  private folk: { path: Path2D; color: string; on: boolean }[] = [];
   private pic = document.createElement('canvas');
   private sky: HTMLCanvasElement | null = null;
 
@@ -108,6 +110,14 @@ export class Land {
       }
       return { path, rim, inner, fill: r ? (r.liege ? mix(r.color, boss!.color, 0.55) : r.color) : '#8a8172', line: boss?.color ?? '#b8ad9a', mine: !!r && crown(s, id) === s.player, wild: !r };
     }).sort((a, b) => Number(b.wild) - Number(a.wild) || Number(a.mine) - Number(b.mine));
+    const by = new Map<string, number[]>();
+    for (const y of s.systems) { const k = `${cultOf(y)}|${y.owner > 0 ? 1 : 0}`; by.set(k, [...(by.get(k) ?? []), y.id]); }
+    this.folk = [...by].map(([k, list]) => {
+      const path = new Path2D();
+      for (const q of list) { let first = true; for (const e of this.cell[q]) for (const [a, b] of e.line) { if (first) path.moveTo(a, b); else path.lineTo(a, b); first = false; } path.closePath(); }
+      const [id, on] = k.split('|');
+      return { path, color: PEOPLES[id].color, on: on === '1' };
+    });
     this.held = s.systems.filter(y => y.occ && s.realms[y.occ]).map(y => {
       const path = new Path2D(); let first = true;
       for (const e of this.cell[y.id]) for (const [a, b] of e.line) { if (first) path.moveTo(a, b); else path.lineTo(a, b); first = false; }
@@ -116,18 +126,18 @@ export class Land {
   }
 
   /** Paint the land for this view. `x`, `y` is the world point in the middle, `oy` a shift down in pixels. */
-  draw(to: CanvasRenderingContext2D, s: State, v: { x: number; y: number; zoom: number; w: number; h: number; dpr: number; oy: number }): void {
+  draw(to: CanvasRenderingContext2D, s: State, v: { x: number; y: number; zoom: number; w: number; h: number; dpr: number; oy: number }, folk = false): void {
     const last = s.systems[s.systems.length - 1], shape = `${s.systems.length}|${s.systems[0].x}|${s.systems[0].y}|${last.x}|${last.y}`;
     if (shape !== this.shape) { this.shape = shape; this.cell = cells(s.systems); this.look = ''; }
     let look = '';
-    for (const y of s.systems) look += `${y.owner}${y.occ ? `o${y.occ}` : ''},`;
+    for (const y of s.systems) look += `${y.owner}${y.occ ? `o${y.occ}` : ''}${folk ? y.cult : ''},`;
     for (const id in s.realms) { const r = s.realms[id]; look += `${r.alive ? r.liege : 'x'}${r.color},`; }
     if (look !== this.look) { this.look = look; this.view = ''; this.colours(s); }
-    const view = `${v.x},${v.y},${v.zoom},${v.w},${v.h},${v.dpr}`;
-    if (view !== this.view) { this.view = view; this.paint(v); }
+    const view = `${folk},${v.x},${v.y},${v.zoom},${v.w},${v.h},${v.dpr}`;
+    if (view !== this.view) { this.view = view; this.paint(v, folk); }
     to.drawImage(this.pic, 0, 0, v.w, v.h);
   }
-  private paint({ x, y, zoom: z, w, h, dpr, oy }: { x: number; y: number; zoom: number; w: number; h: number; dpr: number; oy: number }): void {
+  private paint({ x, y, zoom: z, w, h, dpr, oy }: { x: number; y: number; zoom: number; w: number; h: number; dpr: number; oy: number }, folk = false): void {
     const m = this.pic, W = Math.round(w * dpr), H = Math.round(h * dpr);
     if (m.width !== W || m.height !== H) { m.width = W; m.height = H; }
     const c = m.getContext('2d')!;
@@ -140,9 +150,11 @@ export class Land {
     c.setTransform(dpr * z, 0, 0, dpr * z, dpr * (w / 2 - x * z), dpr * (h / 2 + oy - y * z));
     c.lineJoin = c.lineCap = 'round';
     const px = 1 / z, out = z < 0.45;
+    if (folk) for (const f of this.folk) { c.fillStyle = f.color; c.globalAlpha = f.on ? 0.55 : 0.22; c.fill(f.path); }
     for (const a of this.areas) {
       c.save();
       c.clip(a.path);
+      if (folk) { c.strokeStyle = a.line; c.lineWidth = (a.wild ? 1 : a.mine ? 6 : 4) * px; c.globalAlpha = a.wild ? 0.2 : 1; c.stroke(a.rim); c.restore(); continue; }
       c.fillStyle = a.fill; c.globalAlpha = a.wild ? (out ? 0.4 : 0.28) : out ? 0.42 : 0.27;
       c.fillRect(x - w * px, y - h * px, w * 2 * px, h * 2 * px);
       // Colour gathers towards the border, on our own side of it only.

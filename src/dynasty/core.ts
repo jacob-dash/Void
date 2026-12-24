@@ -72,7 +72,7 @@ export const POSTS: Record<Post, { name: string; skill: Skill; text: string }> =
 };
 
 /** What can be built on a world, and what a world can be for. */
-export type Build = 'works' | 'city' | 'hull' | 'fort' | 'base' | 'port' | 'foundry' | 'farm' | 'exchange' | 'store' | 'yard' | 'barracks' | 'academy' | 'court' | 'commons' | 'clinic' | 'watch';
+export type Build = 'works' | 'city' | 'hull' | 'fort' | 'base' | 'port' | 'foundry' | 'farm' | 'exchange' | 'store' | 'yard' | 'barracks' | 'academy' | 'court' | 'commons' | 'clinic' | 'watch' | 'deep';
 export type Plan = '' | 'fortress' | 'industry' | 'hub' | 'home';
 export type Ware = 'food' | 'ore' | 'fuel' | 'alloy';
 
@@ -119,6 +119,14 @@ export interface Sys {
   unrest?: number;
   /** Who they belonged to before. */
   was?: number;
+  /** The people who live here (see culture.ts), percent on the way to becoming the owner's, and how they are treated. */
+  cult?: string;
+  conv?: number;
+  ways?: 0 | 1 | 2;
+  /** Regiments stationed here: infantry, armour, guns. */
+  troops?: { r: number; n: number[] };
+  /** The orbit is lost and the world below holds out (see ground.ts). */
+  land?: Land;
   /** City districts. Each opens one more building slot. */
   city?: number;
   /** What the owner wants this world to become; it builds itself up when there is alloy. */
@@ -139,6 +147,23 @@ export interface Sys {
   extra?: Build[];
   /** What makes this place a natural stronghold, where the greatest walls can stand. */
   hold?: string;
+}
+
+/** A regiment on the ground. `at` -1 = still in orbit, `to` -1 = no orders, `dig` 0-1 = how well it is dug in. */
+export interface Reg { id: number; k: number; n: number; side: 0 | 1; at: number; to: number; dig: number; t: number }
+/** A world under blockade: side 0 holds it, side 1 wants it. */
+export interface Land {
+  by: number; since: number;
+  /** Days of food left, and at the start. */
+  stock: number; full: number;
+  map: string[]; own: number[]; regs: Reg[];
+  coming: { k: number; n: number; side: 0 | 1; day: number }[];
+  /** Days since the last enemy fleet left. */
+  idle: number;
+  /** Regiments lost by each side. */
+  lost: [number, number];
+  /** The fleet fires at the ground, and the player gives the orders. */
+  bomb?: boolean; hand?: boolean;
 }
 
 export interface Oath {
@@ -216,6 +241,11 @@ export interface Realm {
   best: number[];
   /** World with a naval base where new wings gather (-1 = at home). */
   rally: number;
+  /** Regiments standing by at home, and in training. */
+  army?: number[];
+  drill?: { k: number; left: number }[];
+  /** How it treats worlds of another people, unless told otherwise (see culture.ts). */
+  ways?: 0 | 1 | 2;
   /** Buy haulers without being asked. */
   autoHaul: boolean;
   /** What gets built without being asked. Player only (missing = nothing). */
@@ -257,7 +287,7 @@ export interface Rising { sys: number; fleet: number; lord: number; since: numbe
 /** Something one of your people wants from you. It waits quietly in a list. */
 export interface Ask { id: number; kind: 'build' | 'goods' | 'fleet' | 'clear'; sys: number; who: number; what: string; n: number; since: number; until: number; got: number; pay: number }
 
-export interface Dyn { id: number; name: string; color: string }
+export interface Dyn { id: number; name: string; color: string; /** The people it comes from. */ cult?: string }
 
 export interface Fleet {
   id: number;
@@ -396,6 +426,8 @@ export interface State {
   havens?: Haven[];
   risings?: Rising[];
   asks?: Ask[];
+  /** The house each people looks up to. */
+  heads?: Record<string, number>;
   league: League | null;
   trade: Trade;
   station: Station;

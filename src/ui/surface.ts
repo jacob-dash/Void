@@ -1,6 +1,7 @@
 // Building on a world. A bar along the bottom shows the ground, the station in orbit above it, and the
 // queue. Clicking a slot opens the list of what could stand there, or the building that does.
 
+import { holdout, yearsText } from '../dynasty/ground.ts';
 import { direct, grip, me, near, serves, type Build, type Realm, type State, type Sys } from '../dynasty/core.ts';
 import { develop } from '../dynasty/actions.ts';
 import { exchangeMakes, farmMakes, foundryTakes, foundryYield, portPay, yieldOf } from '../dynasty/economy.ts';
@@ -50,6 +51,7 @@ export function gain(s: State, y: Sys, k: Build, lvl = levelOf(y, k)): { text: s
     case 'court': return have >= COURTS ? { text: `You have ${COURTS} already. More do nothing.`, no: true } : { text: `Worlds you can run: ${grip(s, r)} to ${grip(s, r) + 1}, you run ${direct(s, r.id).length}` };
     case 'commons': { const pop = aboard(s).length; return have * COMPANY >= pop ? { text: 'Room for everybody already', no: true } : { text: `Room for ${COMPANY} more people, ${pop} live with you` }; }
     case 'clinic': return have ? { text: 'You have one already. A second does nothing.', no: true } : { text: 'Your family lives longer, people feel safer' };
+    case 'deep': { const now = holdout(s, y), next = holdout(s, { ...y, extra: [...(y.extra ?? []).filter(x => x !== 'deep'), 'deep'], tier: { ...y.tier, deep: lvl + 1 } }); return { text: `Holds out ${now ? `${yearsText(now.days)} to ` : ''}${yearsText(next!.days)} after the orbit falls, with ${next!.militia} militia` }; }
     case 'watch': return have >= 3 ? { text: 'Only calms this world', no: true } : { text: 'Plots against you grow slower' };
   }
 }
@@ -104,7 +106,7 @@ export function surface(s: State): string {
 const GROUPS: [string, Build[]][] = [
   ['Makes something', ['foundry', 'farm', 'exchange', 'store']],
   ['For your people', ['commons', 'clinic', 'watch']],
-  ['Rule and defence', ['court', 'academy', 'barracks']],
+  ['Rule and defence', ['court', 'academy', 'barracks', 'deep']],
   ['On the station', ['port', 'base', 'yard', 'fort']],
 ];
 function card(s: State, y: Sys, k: Build, act: string, no: string): string {

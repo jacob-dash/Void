@@ -16,7 +16,14 @@ export function problems(s: State): string[] {
     if (y.garr > garrCap(y) + 1) bad(`${y.name} has more garrison than walls`);
     if (y.occ && y.garr) bad(`${y.name} is occupied but still has a garrison`);
     if (y.owner > 0 && (used(y) > 8 || used(y, 'orbit') > 4)) bad(`${y.name} is overbuilt`);
-    num(y.unrest ?? 0, `${y.name} unrest`);
+    num(y.unrest ?? 0, `${y.name} unrest`); num(y.conv ?? 0, `${y.name} conversion`);
+    if (!y.cult) bad(`${y.name} has no people`);
+    if (y.land) {
+      if (y.occ || !y.owner) bad(`${y.name} holds out but is lost`);
+      num(y.land.stock, `${y.name} stock`);
+      for (const u of y.land.regs) { num(u.n, `${y.name} regiment`); if (u.n < 0 || u.at >= 19 || (!u.side && u.at < 0)) bad(`${y.name} has a lost regiment`); }
+      for (let i = 0; i < 19; i++) for (const k of [0, 1]) if (y.land.regs.filter(u => u.at === i && u.side === k).length > 3) bad(`${y.name} has a crowded field`);
+    }
     if (y.queue && (!y.queue.length || y.owner !== s.player)) bad(`${y.name} has a stray queue`);
   }
   for (const r of Object.values(s.realms)) {
@@ -33,7 +40,7 @@ export function problems(s: State): string[] {
       if (!s.systems.some(y => y.lord === Number(id))) bad(`${r.name} has a landless lord ${l?.name}`);
       num(r.lords[id].guard, 'guard'); num(r.lords[id].plot, 'plot');
     }
-    for (const id of Object.values(r.council)) if (id && (!s.chars[id] || s.chars[id].died || s.chars[id].realm !== r.id || seatOf(r, id) === '')) bad(`${r.name} has a bad councillor`);
+    for (const id of Object.values(r.council)) if (id && (!s.chars[id] || s.chars[id].died || s.chars[id].realm !== r.id || seatOf(r, id) === '')) bad(`${r.name} has a bad councillor (${s.chars[id]?.name}, ${s.chars[id]?.died ? 'dead' : s.chars[id]?.realm === r.id ? 'here' : 'elsewhere'}${s.chars[id]?.heldBy ? ', held' : ''})`);
     for (const k of ['food', 'ore', 'fuel', 'alloy', 'credits', 'weary', 'haulers'] as const) num(r[k], `${r.name} ${k}`);
   }
   for (const c of Object.values(s.chars)) {

@@ -5,6 +5,7 @@ import { giveClaim } from './claims.ts';
 import { newOath } from './vassals.ts';
 import { survey } from './trade.ts';
 import { YEAR, points, type Build, type Char, type Post, type State } from './core.ts';
+import { rootHouses, seedPeoples } from './culture.ts';
 
 export function migrate(s: State): State {
   if (s.v < 2) first(s);
@@ -13,6 +14,8 @@ export function migrate(s: State): State {
   if (s.v < 5) lanes(s);
   if (s.v < 6) holds(s);
   if (s.v < 7) ground(s);
+  // Version 8: every world has a people. What the houses hold today counts as theirs, except what is still angry.
+  if (s.v < 8) { seedPeoples(s); const sore = s.systems.filter(y => (y.unrest ?? 0) > 5).map(y => [y, y.cult] as const); rootHouses(s); for (const [y, c] of sore) y.cult = c; s.v = 8; }
   return s;
 }
 /** Version 7: the rooms of the old station become buildings on your home world, and a station in orbit of every world. */

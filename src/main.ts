@@ -14,6 +14,7 @@ import { simulate, type BattleResult } from './battle/sim/scenario.ts';
 import { G, acts, btn, close, esc, fig, open, toast } from './ui/ctx.ts';
 import { courtPage, logPage } from './ui/court.ts';
 import { battleModal, eventModal, reportModal, sideInfo } from './ui/dialogs.ts';
+import { groundPage, letGo } from './ui/ground.ts';
 import { GalaxyView } from './ui/galaxy.ts';
 import './ui/people.ts';
 import { realmPage } from './ui/realm.ts';
@@ -140,8 +141,8 @@ function render(): void {
   put('modal', m);
   $('modal').classList.toggle('hidden', !m || !!battle?.active);
   if (!G.playing) return;
-  if (G.screen === 'planet' && !s.systems[G.sys]) G.screen = 'map';
-  const wide = G.screen === 'worlds' || G.screen === 'court' || G.screen === 'world' || G.screen === 'log';
+  if ((G.screen === 'planet' || G.screen === 'ground') && !s.systems[G.sys]) G.screen = 'map';
+  const wide = G.screen === 'ground' || G.screen === 'worlds' || G.screen === 'court' || G.screen === 'world' || G.screen === 'log';
   $('map').classList.toggle('hidden', G.screen !== 'map');
   $('globe').classList.toggle('hidden', G.screen !== 'planet');
   $('page').classList.toggle('hidden', !wide);
@@ -152,7 +153,7 @@ function render(): void {
   put('right', G.screen === 'map' ? mapRight(s) : G.screen === 'planet' ? planetRight(s) : '');
   const below = G.screen === 'planet' ? surface(s) : '';
   put('dock', below); $('dock').classList.toggle('hidden', !below); globe.foot = below ? $('dock').offsetHeight + 10 : 0;
-  put('page', G.screen === 'worlds' ? realmPage(s) : G.screen === 'court' ? courtPage(s) : G.screen === 'world' ? worldPage(s) : G.screen === 'log' ? logPage(s) : '');
+  put('page', G.screen === 'ground' ? groundPage(s) : G.screen === 'worlds' ? realmPage(s) : G.screen === 'court' ? courtPage(s) : G.screen === 'world' ? worldPage(s) : G.screen === 'log' ? logPage(s) : '');
 }
 
 /** Days a second at each speed. */
@@ -166,7 +167,8 @@ function watch(s: State): void {
   for (const w of s.wars) if (w.att.includes(s.player) || w.def.includes(s.player)) { live.add(`w${w.id}`); if (once(`w${w.id}`) && G.speed > 1) G.speed = 1; }
   for (const y of s.systems) {
     if (y.owner !== s.player) continue;
-    if (y.siege > 0 && !y.occ) tell(`s${y.id}`, `${y.name} is under siege.`, y.id);
+    if (y.land) { tell(`l${y.id}`, `${y.name} has lost its orbit and holds out below.`, y.id); if (y.land.regs.some(u => u.side && u.at >= 0)) tell(`g${y.id}`, `${s.realms[y.land.by].name} has landed troops on ${y.name}.`, y.id); }
+    else if (y.siege > 0 && !y.occ) tell(`s${y.id}`, `${y.name} is under siege.`, y.id);
     if (y.occ) tell(`o${y.id}`, `${y.name} has fallen to ${s.realms[y.occ].name}.`, y.id);
   }
   for (const f of s.fleets) {
@@ -254,10 +256,11 @@ addEventListener('keydown', e => {
   else if (k === 'g') acts.guard(String(G.fleet), '');
   else if (k === 'b') acts.yard('', '');
   else if (k === 'n') { acts.autoBuild('all', ''); toast(me(G.s).autoBuild?.worlds ? 'Auto build is on for worlds and ships.' : 'Auto build is off.'); }
+  else if (k === 'c') acts.peoples('', '');
   else if (k === 't') { acts.screen('map', ''); map.roads = !map.roads; }
   else if (k === '+' || k === '=') G.speed = G.last = SP[Math.min(2, SP.indexOf(G.speed) + 1)];
   else if (k === '-') G.speed = SP[SP.indexOf(G.speed) - 1] ?? 0;
-  else if (k === 'Escape') { if (G.modal?.free) close(); else if (G.screen === 'planet') { const y = G.s.systems[G.sys]; if (y && picked(y)) choose(y, ''); else G.screen = 'map'; } else { G.sys = -1; G.fleet = 0; G.res = 0; } }
+  else if (k === 'Escape') { if (G.modal?.free) close(); else if (G.screen === 'ground') { if (!letGo()) G.screen = 'planet'; } else if (G.screen === 'planet') { const y = G.s.systems[G.sys]; if (y && picked(y)) choose(y, ''); else G.screen = 'map'; } else { G.sys = -1; G.fleet = 0; G.res = 0; } }
   else return;
   showTip('', 0, 0);
   dirty = true;
@@ -294,6 +297,7 @@ function order(x: number, y: number): void {
   if (orderFleet(s, f, to)) { if (G.speed === 0 && f.path.length) toast(`${f.name} will leave for ${s.systems[to].name}. Press Space to let time run.`); } else toast('There is no way there.', 'no');
   dirty = true;
 }
+acts.peoples = () => { acts.screen('map', ''); map.peoples = !map.peoples; toast(map.peoples ? 'Coloured by who lives there. Borders show who rules. C again to go back.' : ''); };
 const gc = $<HTMLCanvasElement>('globe');
 gc.addEventListener('pointermove', e => {
   const h = globe.hover = globe.pick(e.offsetX, e.offsetY), y = G.s.systems[G.sys];

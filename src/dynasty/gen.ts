@@ -8,6 +8,7 @@ import { survey } from './trade.ts';
 import { giveClaim } from './claims.ts';
 import { birth, makeChar, marry, newDyn, newMinorDyn, remember } from './people.ts';
 import { startStation } from './station.ts';
+import { rootHouses, seedPeoples } from './culture.ts';
 
 const NAMES = 'Kessar Tyndal Orrery Halcyon Brask Vantor Ninefold Selene Marrow Corvane Lumen Ashfall Perdita Quorn Sable Tethys Ulmar Vigil Wending Xanthe Yonder Zephon Arden Belisar Cinder Dunmark Eddra Fathom Gallow Harrow Inkwell Jossa Kiln Lantern Mirefall Novgard Oxide Paragon Rime Sorrow Threnody Umber Verge Wick Anvil Barrow Caldera Drift Ember Foundry Glasswater Hollow Icarus Juniper Keel Longwake Meridian Nacre Obol Pallas Quill Ransom Salter Tarnish Undertow Vesper Whitlock Aldermere Ashkelon Bastow Bellwether Bitterroot Blackmere Bramble Brightwater Cairn Calloway Candle Carrion Cassiter Chalice Cobalt Coldharbour Copperline Crane Crosswind Dawnmere Deepwell Dovetail Dray Dustfall Eastreach Elmsgate Everdark Farrier Fennick Flint Frostbourne Gatewick Gilt Gloam Greywater Halberd Hearth Heron Highmark Hobb Hourglass Ironmonger Isolde Ivory Jackdaw Jasper Karst Kestrel Kingsway Knell Larkspur Lodestar Lowmoor Magpie Mallory Marl Mistral Mothlight Nettle Nightjar Northing Oakum Onyx Orchard Osprey Ossuary Palisade Paxton Pewter Pinnacle Plover Quarry Quicksilver Rampart Raven Redoubt Reliquary Rook Rosette Rust Saltmarsh Sanctum Scrimshaw Sedge Shale Sickle Silt Slate Solace Spindle Starling Stonecrop Sundial Tallow Tarn Temperance Thistle Thornwell Tidewater Tinder Torchlight Trellis Turnstone Underhill Vantage Vellum Verdigris Wainwright Warden Waypoint Wether Whisper Windrow Winterhold Wolfram Woodbine Wraith Yarrow Yew Zenith Acre Alcove Amberley Antler Barque Bellows Birch Bracken Brine Burrow Cantle Chime Cloister Corrie Damson Dirge Drystone Dunlin Fallow Fetlock Fjord Gannet Garnet Grist Hallow Hawthorn Hemlock Husk Isthmus Kettle Lacuna Lichen Linden Loom Maelstrom Mortar Moss Myrtle Orison Parapet Peat Petrel Pyre Rowan Sallow Scree Sextant Shoal Skein Sorrel Spar Tempest Thole Tor Umbra Vane Wherry Yoke'.split(' ');
 const ORD = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
@@ -203,7 +204,7 @@ export interface NewGame { seed: number; house?: string; color?: string; autopil
 export function newState(o: NewGame): State {
   const z = SIZES[o.size ?? 'vast'];
   const s: State = {
-    v: 7, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
+    v: 8, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
     fleets: [], convoys: [], wars: [], pacts: [], league: null, trade: { day: 0, routes: [], pay: {}, toll: {}, grudge: {}, market: {} }, station: { people: [], nextArrival: 0, strike: 0 },
     events: [], log: [], battle: null, sectors: 1, houses: z.houses, lastStory: 0, told: {}, autopilot: !!o.autopilot, goals: {},
   };
@@ -290,6 +291,7 @@ export function newState(o: NewGame): State {
     makeFleet(s, reaver.id, y.id, y === close ? [0, 2, 1, 0, 0, 0, 0, 0, 0, 0] : buildWings('swarm', int(s, 300, 700)), { name: `${y.name} Reavers` });
   }
   if (close) { s.told.nest = close.id; s.told.nestHold = s.autopilot ? 0 : s.day + 2 * YEAR; close.rich = Math.max(2, close.rich); }
+  seedPeoples(s); rootHouses(s);
   log(s, 'realm', `${fullName(s, boss)} takes the chair of House ${pd.name} at ${s.systems[p.seat].name}.`, true);
   return s;
 }
@@ -369,6 +371,8 @@ export function openSector(s: State, strength: number): Realm {
   for (let i = 0; i < n; i++) {
     makeFleet(s, r.id, seat.id, buildWings(r.doctrine, Math.max(700, strength / n))).cmd = bestCommander(s, r)?.id ?? 0;
   }
+  seedPeoples(s);
+  s.dyns[r.dyn].cult = seat.cult;
   log(s, 'world', `A far gate wakes at ${links[0][2].name}. Beyond it: fourteen systems and ${r.name}, who have never heard of anyone here.`, true);
   return r;
 }

@@ -13,6 +13,8 @@ import { worldTick } from './worlds.ts';
 import { orderTick } from './order.ts';
 import { askTick } from './asks.ts';
 import { battleTick, siegeTick, warScoreTick } from './war.ts';
+import { cultureTick } from './culture.ts';
+import { groundTick } from './ground.ts';
 
 installHooks();
 
@@ -26,6 +28,7 @@ export function tick(s: State): void {
   battleTick(s);
   if (s.battle) return;
   siegeTick(s);
+  groundTick(s);
   worldTick(s);
   autoTick(s);
   economyTick(s);
@@ -35,10 +38,11 @@ export function tick(s: State): void {
   if (day % 10 === 0) lifeTick(s);
   schoolTick(s);
   if (day % 30 === 3) for (const r of realmList(s)) courtTick(s, r);
-  commandTick(s);
+  cultureTick(s);
   orderTick(s);
   askTick(s);
   storyTick(s);
+  commandTick(s);
   // Drop decisions that no longer apply.
   s.events = s.events.filter(e => viewEvent(s, e));
 }

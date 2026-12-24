@@ -10,6 +10,7 @@ import { bind, makeVassal } from './vassals.ts';
 import type { Offer } from './actions.ts';
 import { grant } from './politics.ts';
 import { PROMISE, claimOn, thrownOut } from './claims.ts';
+import { cultOf } from './culture.ts';
 
 export const NEW_HOUSE = 60;
 type Style = Exclude<Plan, '' | 'home'>;
@@ -47,6 +48,8 @@ export function installNew(s: State, sys: number, style: Style, seed: number): s
   r.credits -= NEW_HOUSE;
   const c = raise(s, style, seed);
   grant(s, r, sys, c.id);
+  // A new family comes from the world it is given, and the people there know it.
+  s.dyns[c.dyn].cult = cultOf(s.systems[sys]);
   remember(s, c, ruler(s, r), 24, 'Raised us from nothing', 25, true);
   log(s, 'realm', `House ${s.dyns[c.dyn].name} is raised. ${fullName(s, c)} takes ${s.systems[sys].name}.`, true);
   return '';
