@@ -18,6 +18,8 @@ export interface Pick { sys: number; fleet: number }
 export class GalaxyView {
   x = 0; y = 0; zoom = 1;
   hover: Pick = { sys: -1, fleet: 0 };
+  /** Show who trades with whom. */
+  roads = false;
   private stars: [number, number, number, number][] = [];
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -115,6 +117,8 @@ export class GalaxyView {
       c.strokeStyle = own ? own + '88' : 'rgba(184,178,168,.2)';
       c.beginPath(); c.moveTo(this.sx(A.x), this.sy(A.y)); c.lineTo(this.sx(B.x), this.sy(B.y)); c.stroke();
     }
+
+    if (this.roads) this.trade(s, now);
 
     // Gates: a bar across every lane they close.
     for (const y of s.systems) {
@@ -255,6 +259,26 @@ export class GalaxyView {
     }
     // Zoomed out, the houses are the map.
     if (z < 0.62) this.names(s);
+  }
+  /** Trade roads: wider where more of them share a lane, a cross where one is stopped. */
+  private trade(s: State, now: number): void {
+    const c = this.ctx, use = new Map<string, { a: number; b: number; n: number; mine: boolean }>(), cuts = new Set<number>();
+    for (const r of s.trade.routes) {
+      const mine = [r.a, r.b].some(e => s.systems[e].owner === s.player);
+      if (r.cut >= 0) { cuts.add(r.cut); continue; }
+      for (let i = 1; i < r.path.length; i++) {
+        const a = Math.min(r.path[i - 1], r.path[i]), b = Math.max(r.path[i - 1], r.path[i]), k = `${a}-${b}`, u = use.get(k) ?? { a, b, n: 0, mine: false };
+        u.n++; u.mine ||= mine; use.set(k, u);
+      }
+    }
+    c.setLineDash([10, 5]); c.lineDashOffset = -now / 60;
+    for (const u of use.values()) {
+      const A = s.systems[u.a], B = s.systems[u.b];
+      c.strokeStyle = u.mine ? 'rgba(224,192,96,.95)' : 'rgba(224,192,96,.4)'; c.lineWidth = Math.min(8, 1.2 + u.n * 0.8) * Math.max(0.6, Math.min(1.3, this.zoom));
+      c.beginPath(); c.moveTo(this.sx(A.x), this.sy(A.y)); c.lineTo(this.sx(B.x), this.sy(B.y)); c.stroke();
+    }
+    c.setLineDash([]); c.strokeStyle = '#e06c6c'; c.lineWidth = 3;
+    for (const id of cuts) { const x = this.sx(s.systems[id].x), y = this.sy(s.systems[id].y) - 24 * Math.max(0.7, Math.min(1.4, this.zoom)); c.beginPath(); c.moveTo(x - 6, y - 6); c.lineTo(x + 6, y + 6); c.moveTo(x + 6, y - 6); c.lineTo(x - 6, y + 6); c.stroke(); }
   }
   /** One line around each crown and all its vassals, so an empire reads as one thing. */
   private borders(s: State, reach: number): void {

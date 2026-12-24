@@ -11,7 +11,7 @@ import { rebels } from '../dynasty/politics.ts';
 import { G, acts, btn, esc, meter, open, signed, tip, toast, tone, the } from './ctx.ts';
 import { lordLine } from './panels.ts';
 import { card, ours } from './people.ts';
-import { vassalList } from './crown.ts';
+import { crownState, vassalList } from './crown.ts';
 import { charFace } from './portrait.ts';
 
 const person = (s: State, c: Char, note = '') => `<div class="person ${G.who === c.id ? 'on' : ''}" data-act="who" data-a="${c.id}">${charFace(s, c, 56)}<b>${esc(c.name)}</b><small class="dim">${c.died ? yearText(c.died).slice(0, 5) : age(s, c)}${note ? `, ${note}` : ''}</small></div>`;
@@ -38,7 +38,7 @@ function lords(s: State): string {
   };
   const group = (name: string, why: string, f: (x: Row) => boolean) => { const a = list.filter(f).sort((x, y) => x.v - y.v); return a.length ? `<h3${tip(why)}>${name}</h3>${a.map(row).join('')}` : ''; };
   const plot = (x: Row) => x.l.plot > 45 || x.v < 0;
-  return `<div class="row between"><h2 style="font-size:16px">Vassals of ${the(r.name)}</h2>${btn('Rename', 'rename', '', { cls: 'mini' })}</div>${vassalList(s) || '<small>None yet. Install a house on a world, or raise a lord, and they rule it under your crown.</small>'}
+  return `<div class="row between"><h2 style="font-size:16px">Vassals of ${the(r.name)}</h2>${btn('Rename', 'rename', '', { cls: 'mini' })}</div>${crownState(s)}${vassalList(s) || '<small>None yet. Install a house on a world, or raise a lord, and they rule it under your crown.</small>'}
   <div class="row between wrap"><h2 style="font-size:16px">Lords of your own realm</h2><small${tip('Systems you run yourself, out of what you can manage. The rest need a lord.')}>You rule <b class="${d > g ? 'bad' : ''}">${d} of ${g}</b> yourself</small></div>
   ${group('Plotting', 'Unhappy enough to leave. The bar fills until they act.', plot)}${group('Wavering', 'They serve, but a friend could talk them round.', x => !plot(x) && x.v < 35)}${group('Loyal', 'Happy to stay, whoever asks.', x => !plot(x) && x.v >= 35)}
   ${list.length ? '' : '<small>Nobody yet.</small>'}

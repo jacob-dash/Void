@@ -2,11 +2,12 @@
 // before asking. Same rules the AI houses live by; no hidden rolls.
 
 import {
-  YEAR, allied, clamp, enemiesOf, fullName, has, held, hostile, isLord, isRuler, log, me, near, realmPower, ruler,
+  YEAR, allied, clamp, crown, enemiesOf, fullName, has, held, hostile, isLord, isRuler, log, me, near, neighbours, realmPower, ruler,
   POSTS, seatOf, seated, type Build, type Char, type Fleet, type Post, type Realm, type State,
 } from './core.ts';
 import { HAULER } from './economy.ts';
 import { BUILD, startBuild } from './worlds.ts';
+import { share } from './politics.ts';
 import { submit } from './vassals.ts';
 import { bestCommander, makeFleet } from './gen.ts';
 import { kin, kill, makeChar, marry, newMinorDyn, opinion, remember, single, sum, type Reason } from './people.ts';
@@ -129,6 +130,45 @@ export function callAlly(s: State, r: Realm): Offer {
 export function doCallAlly(s: State, r: Realm): void {
   const w = s.wars.find(x => sideOf(x, s.player) && !sideOf(x, r.id));
   if (w) joinWar(s, w, r.id, sideOf(w, s.player) as 1 | -1);
+}
+
+/** Who would march with you against somebody, and why. The player calls it; the rest have their own reasons. */
+export function coalitionOffer(s: State, r: Realm, t: Realm): Offer {
+  const b = ruler(s, r), boss = ruler(s, me(s)), out: Reason[] = [{ v: -18, text: 'War is a risk' }];
+  out.push({ v: -Math.round(opinion(s, b, ruler(s, t)) * 0.6), text: `What they think of ${ruler(s, t).name}` });
+  out.push({ v: Math.round(opinion(s, b, boss) * 0.35), text: 'What they think of you' });
+  const big = Math.round((share(s, t.id) - 0.08) * 220);
+  if (big > 0) out.push({ v: Math.min(35, big), text: 'Afraid of being next' });
+  const lanes = Math.round((s.trade.grudge[`${r.id}:${t.id}`] ?? 0) * 1.2);
+  if (lanes > 0) out.push({ v: Math.min(35, lanes), text: t.toll === 2 ? 'Cut off by their gates' : 'Tired of paying their tolls' });
+  if (hostile(s, r.id, t.id)) out.push({ v: 25, text: 'Fighting them already' });
+  if (allied(s, r.id, s.player)) out.push({ v: 15, text: 'Sworn to you' });
+  if (r.weary > 20) out.push({ v: -Math.round(r.weary / 2.5), text: 'Tired of war' });
+  if (b.motive === 'safety') out.push({ v: -8, text: 'Wants a quiet life' });
+  return offer(out, 0, hostile(s, r.id, s.player) ? 'At war with you' : allied(s, r.id, t.id) ? 'Sworn to them' : hostage(s, r.id, t.id) ? 'They hold a ward of theirs' : '');
+}
+/** Free realms near enough to matter. */
+export function coalitionList(s: State, t: Realm): Realm[] {
+  const close = new Set(neighbours(s, t.id).flatMap(n => [n, ...neighbours(s, n)]).map(id => crown(s, id)));
+  for (const k in s.trade.grudge) if (k.endsWith(`:${t.id}`) && s.trade.grudge[k] > 4) close.add(crown(s, Number(k.split(':')[0])));
+  return [...close].map(id => s.realms[id]).filter(r => r?.alive && !r.reaver && !r.liege && r.id !== t.id && r.id !== s.player);
+}
+export function coalitionBlock(s: State, t: Realm): string {
+  if (s.league) return s.league.target === t.id ? 'There is one already' : 'Everybody is busy with another League';
+  if (t.liege) return `Sworn to ${s.realms[t.liege].name}. Call it against them instead`;
+  if (allied(s, t.id, s.player)) return 'You are sworn to them';
+  const wait = (s.told.league ?? 0) - s.day;
+  if (wait > 0) return `The last one is too fresh. Wait ${Math.ceil(wait / 10)} months`;
+  return coalitionList(s, t).filter(r => coalitionOffer(s, r, t).ok).length ? '' : 'Nobody would join';
+}
+export function callCoalition(s: State, t: Realm): string {
+  const no = coalitionBlock(s, t);
+  if (no) return no;
+  const with_ = coalitionList(s, t).filter(r => coalitionOffer(s, r, t).ok);
+  s.league = { target: t.id, leader: s.player, members: [s.player, ...with_.map(r => r.id)], since: s.day, why: 'call' };
+  remember(s, ruler(s, t), ruler(s, me(s)), -30, 'Called a coalition against us', 12);
+  log(s, 'world', `You call a coalition against ${t.name}: ${with_.map(r => r.name).join(', ')}. They march when you declare war.`, true);
+  return '';
 }
 
 export function warBlock(s: State, r: Realm): string {

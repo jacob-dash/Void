@@ -45,7 +45,9 @@ export function problems(s: State): string[] {
     if (r.liege && !s.realms[r.liege]?.alive) bad(`${r.name} serves a dead liege`);
     if (r.liege && s.realms[r.liege]?.liege) bad(`${r.name} serves a vassal`);
     if (!!r.liege !== !!r.oath) bad(`${r.name} has an oath without a liege, or the other way round`);
-    if (r.oath) num(r.oath.plot, 'oath plot');
+    if (r.oath) { num(r.oath.plot, 'oath plot'); num(r.oath.merge, 'merge'); num(r.oath.dues, 'dues'); }
+    if (r.bloc && (r.liege || r.bloc.members.length < 2 || !r.bloc.members.includes(r.bloc.leader))) bad(`${r.name} has a broken compact`);
+    num(s.trade.pay[r.id] ?? 0, 'trade'); num(s.trade.toll[r.id] ?? 0, 'toll');
   }
   for (const w of s.wars) for (const a of w.att) for (const d of w.def) if (crown(s, a) === crown(s, d)) bad(`${s.realms[a].name} and ${s.realms[d].name} share a crown and a war`);
   const ids = new Set<number>();

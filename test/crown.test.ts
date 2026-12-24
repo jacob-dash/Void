@@ -10,8 +10,8 @@ import { grant, lordCandidates, fleetAI } from '../src/dynasty/politics.ts';
 import { migrate } from '../src/dynasty/migrate.ts';
 import { nature, sitsAt } from '../src/dynasty/minds.ts';
 import { tick } from '../src/dynasty/sim.ts';
-import { answers, breakAway, cede, easeOath, fealty, foldIn, makeVassal, sendShips, submit } from '../src/dynasty/vassals.ts';
-import { autoResolve, finishBattle, makePeace, noTerms, spoils, startWar } from '../src/dynasty/war.ts';
+import { answers, breakAway, cede, easeOath, fealty, makeVassal, sendShips, submit } from '../src/dynasty/vassals.ts';
+import { autoResolve, finishBattle, kneel, makePeace, noTerms, spoils, startWar } from '../src/dynasty/war.ts';
 import { garrCap } from '../src/dynasty/worlds.ts';
 
 /** Days go by; every question is answered with the first open choice, every battle by the captains. */
@@ -141,7 +141,7 @@ test('oaths can be eased, ships sent, and a vassal folded in', () => {
   const mine = strength(s, r.id), theirs = strength(s, v.id), f = sendShips(s, v)!;
   assert.ok(f.realm === r.id && Math.abs(strength(s, r.id) + strength(s, v.id) - mine - theirs) < 1);
   run(s, 40);
-  foldIn(s, v);
+  kneel(s, v, r, true);
   assert.ok(!v.alive && Object.keys(r.lords).length > 0);
   assert.deepEqual(problems(s), []);
   const u = vassal(s); breakAway(s, u, false); assert.equal(u.oath, null);
@@ -153,7 +153,7 @@ test('a version 3 save with a client house loads as one with a vassal', () => {
   for (const x of Object.values(old.realms)) { delete (x as Partial<Realm>).oath; delete (x as Partial<Realm>).orders; delete (x as Partial<Realm>).best; }
   old.realms[v.id].liege = r.id; old.realms[v.id].tributeTo = r.id; old.realms[v.id].tributeUntil = old.day + 999;
   migrate(old);
-  assert.ok(old.v === 4 && old.realms[v.id].oath && !old.realms[v.id].tributeTo && !old.pacts.some(p => p.includes(v.id) && p.includes(r.id)));
+  assert.ok(old.v === 5 && old.realms[v.id].oath && !old.realms[v.id].tributeTo && !old.pacts.some(p => p.includes(v.id) && p.includes(r.id)));
   run(old, 200);
   assert.deepEqual(problems(old), []);
 });

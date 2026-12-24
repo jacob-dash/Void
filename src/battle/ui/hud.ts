@@ -182,6 +182,7 @@ export class Hud {
     else parts.push(ready === sel.length ? 'Jump ready' : `Jump ready ${ready}/${sel.length}`);
     if (held) parts.push(`<span class="warn">${held} held by interdictors</span>`);
     if (sel.some(s => s.inspired)) parts.push('<span class="good">Inspired by the titan</span>');
+    if (sel.some(s => s.fringe)) parts.push('<span class="bad">In the debris at the rim: no shields, heavier hits</span>');
     if (sel.some(s => s.supported)) parts.push('<span class="good">On shield relay</span>');
     $('b-info').innerHTML = parts.join(' · ');
     const formation = sel.every(s => s.formation === sel[0].formation) ? sel[0].formation : -1;

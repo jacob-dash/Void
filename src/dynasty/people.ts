@@ -134,6 +134,9 @@ export function reasons(s: State, a: Char, b: Char): Reason[] {
   const ra = s.realms[a.realm], rb = s.realms[b.realm];
   if (ra && rb && a.realm !== b.realm && isRuler(s, a) && isRuler(s, b)) {
     if (allied(s, a.realm, b.realm)) out.push({ v: 20, text: sameCrown(s, a.realm, b.realm) ? 'Under one crown' : 'Sworn pact' });
+    // What the lanes are like through the other one's gates.
+    const road = sameCrown(s, a.realm, b.realm) ? 0 : -Math.round(clamp(s.trade.grudge[`${a.realm}:${b.realm}`] ?? 0, -8, 30));
+    if (road) out.push({ v: road, text: road > 0 ? 'Keeps the lanes open' : rb.toll === 2 ? 'Shut the lanes on us' : 'Takes a toll on our trade' });
     const envoy = (seated(s, rb, 'envoy')?.skills.charm ?? 0) - 4;
     if (envoy > 0) out.push({ v: envoy * 2, text: 'A good envoy' });
     const share = held(s, b.realm).length / Math.max(1, s.systems.filter(y => y.owner > 0).length);
@@ -175,7 +178,7 @@ export function loyaltyReasons(s: State, r: Realm, id: number): Reason[] {
   if (n > 2) out.push({ v: -(n - 2) * 7, text: 'Strong enough to stand alone' });
   // The larger the realm, the more its lords look at each other.
   const lords = Object.keys(r.lords).length;
-  if (lords > 4) out.push({ v: -Math.min(30, (lords - 4) * 3), text: 'So many lords, so little voice' });
+  if (lords > 6) out.push({ v: -Math.min(30, (lords - 6) * 3), text: 'So many lords, so little voice' });
   // They hold the border for you. They notice whether anyone holds it for them.
   const lands = s.systems.filter(y => y.lord === id && y.owner === r.id).map(y => y.id);
   const guarded = s.fleets.some(f => f.realm === r.id && !f.levy && !f.rout && nearest(s, f.sys, lands) <= COVER);

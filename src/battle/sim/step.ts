@@ -20,8 +20,15 @@ const TAU = Math.PI * 2;
 const REAR_BONUS = 1.5;
 /** Speed multiplier for squadrons caught in a hostile interdiction field. */
 export const INTERDICT_SLOW = 0.5;
-/** Shield regeneration multiplier for squadrons inside a friendly tender's relay. */
+/** Shield regeneration multiplier inside a friendly tender's relay, and the most it can add per second. */
 const SHIELD_RELAY = 6;
+const RELAY_MAX = 60;
+/** One hull can only be patched so fast, however many tenders crowd round it: this share of it per second, up to a limit. */
+export const MEND_SHARE = 0.022;
+export const MEND_MAX = 600;
+/** The rim of the battlefield: no shield regeneration, and hits bite deeper. */
+export const FRINGE = 650;
+export const FRINGE_DAMAGE = 1.35;
 const APPROACH_RANGE = 1300;
 const APPROACH_SPEED = 52;
 /** After first contact, squadrons still far from a fight hurry to it at this pace. */
@@ -86,8 +93,15 @@ function fieldPass(w: World): void {
     if (def.auraRadius > 0) titans.push(sq);
     if (def.repair) tenders.push(sq);
   }
+  // Where each army stands, so nobody runs ahead of their own side.
+  const mid = [[0, 0, 0], [0, 0, 0]];
+  for (const sq of squads) if (sq.alive) { const p = SQUAD_COST[sq.cls], m = mid[sq.team]; m[0] += sq.cx * p; m[1] += sq.cy * p; m[2] += p; }
+  const at = mid.map(m => [m[0] / Math.max(1, m[2]), m[1] / Math.max(1, m[2])]);
   for (const sq of squads) {
     if (!sq.alive) continue;
+    sq.fringe = sq.cx < FRINGE || sq.cy < FRINGE || sq.cx > w.width - FRINGE || sq.cy > w.height - FRINGE;
+    const own = at[sq.team], foe = at[1 - sq.team];
+    sq.lead = Math.hypot(own[0] - foe[0], own[1] - foe[1]) - Math.hypot(sq.cx - foe[0], sq.cy - foe[1]);
     if (sq.order === ORDER_ATTACK && sq.targetSquad >= 0) squads[sq.targetSquad].attackers++;
     let interdicted = false;
     for (const f of interdictors) {
@@ -99,7 +113,8 @@ function fieldPass(w: World): void {
     sq.interdicted = interdicted;
     let inspired = false;
     for (const t of titans) {
-      if (t.team !== sq.team || t === sq) continue;
+      // A flagship rallies the line. It does nothing for other flagships.
+      if (t.team !== sq.team || t === sq || SHIP_DEFS[sq.cls].auraRadius > 0) continue;
       const r = SHIP_DEFS[t.cls].auraRadius;
       const dx = t.cx - sq.cx, dy = t.cy - sq.cy;
       if (dx * dx + dy * dy < r * r) { inspired = true; break; }
@@ -180,7 +195,9 @@ function squadPass(w: World): void {
         if (gap > def.engage) {
           // AI fleets close as one line: fast hulls hold to the capitals' pace until contact is near.
           const pace = w.ai[sq.team] && gap > def.engage + APPROACH_RANGE ? Math.min(sp, (w.contact ? REINFORCE_SPEED : APPROACH_SPEED) * DT) : sp;
-          const m = Math.min(pace, gap - def.engage) / d;
+          // Whoever is far ahead waits for the rest before going in.
+          const wait = w.ai[sq.team] && !def.flanker && sq.lead > 450 && gap > def.engage + 500 ? 0.3 : 1;
+          const m = Math.min(pace * wait, gap - def.engage) / d;
           sq.x += dx * m; sq.y += dy * m;
         } else if (def.standoff && gap < def.engage * 0.6) {
           sq.x -= (dx / d) * sp * 0.8; sq.y -= (dy / d) * sp * 0.8;
@@ -248,7 +265,7 @@ function movePass(w: World): void {
     const maxSp = D.speed[c] * (sq.interdicted ? INTERDICT_SLOW : 1) * 1.2;
     const k = Math.min(1, D.accel[c] * DT);
     const turn = D.turn[c] * DT;
-    const regen = D.shieldRegen[c] * DT * (sq.supported ? SHIELD_RELAY : 1), maxShield = D.shield[c];
+    const regen = sq.fringe ? 0 : (D.shieldRegen[c] + (sq.supported ? Math.min(RELAY_MAX, D.shieldRegen[c] * (SHIELD_RELAY - 1)) : 0)) * DT, maxShield = D.shield[c];
     const offs = sq.offs, members = sq.members, n = sq.count;
     const facing = sq.facing;
     const ocx = sq.cx, ocy = sq.cy;
@@ -518,6 +535,7 @@ function damage(w: World, t: number, dmg: number, wi: number, sx: number, sy: nu
   if (!w.alive[t]) return;
   dmg *= w.power[1 - w.team[t]];
   const tc = w.cls[t];
+  if (w.squad[t] >= 0 && w.squads[w.squad[t]].fringe) dmg *= FRINGE_DAMAGE;
   if (tc !== FIGHTER) {
     // Hits from the rear arc hurt more: flanking matters.
     const h = w.heading[t];
@@ -570,7 +588,8 @@ function carrierPass(w: World): void {
 
 /** Each tender periodically patches up the most damaged friendly ship in range (never itself). */
 function repairPass(w: World): void {
-  const { gw, gh, alive, cls, x, y, hp, shield } = w;
+  const { gw, gh, alive, cls, x, y, hp, shield, mend } = w;
+  if (w.tick % 30 === 0) for (let i = 0; i < w.n; i++) { const c = cls[i]; mend[i] = Math.min(MEND_MAX, (D.hull[c] + D.shield[c]) * MEND_SHARE); }
   for (const sq of w.squads) {
     if (!sq.alive) continue;
     const def = SHIP_DEFS[sq.cls];
@@ -590,7 +609,7 @@ function repairPass(w: World): void {
           const c = yy * gw + xx;
           for (let k = start[c], e = start[c + 1]; k < e; k++) {
             const j = items[k];
-            if (!alive[j] || j === i || cls[j] === FIGHTER) continue;
+            if (!alive[j] || j === i || cls[j] === FIGHTER || mend[j] < 1) continue;
             const dx = x[j] - xi, dy = y[j] - yi;
             if (dx * dx + dy * dy > r2) continue;
             const cj = cls[j];
@@ -601,9 +620,11 @@ function repairPass(w: World): void {
       }
       if (best < 0) { w.launchCd[i] = 0.4; continue; }
       const cb = cls[best];
-      const toHull = Math.min(def.repair, D.hull[cb] - hp[best]);
+      const give = Math.min(def.repair, mend[best]);
+      mend[best] -= give;
+      const toHull = Math.min(give, D.hull[cb] - hp[best]);
       hp[best] += toHull;
-      shield[best] = Math.min(D.shield[cb], shield[best] + def.repair - toHull);
+      shield[best] = Math.min(D.shield[cb], shield[best] + give - toHull);
       w.shot(xi, yi, x[best], y[best], 0.3, 0.35 + tcol[0] * 0.2, 1.0, 0.55 + tcol[2] * 0.2, 0.7, FX_BEAM);
       w.launchCd[i] = (def.repairInterval ?? 1) * (0.9 + w.rnd() * 0.2);
     }

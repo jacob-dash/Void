@@ -38,7 +38,8 @@ let goal: Goal | null = null;
 acts.war = a => {
   const s = G.s, r = s.realms[Number(a)];
   if (warBlock(s, r)) return;
-  goal = warGoal(s, s.player, r.id);
+  const sworn_ = () => !!s.league && s.league.target === r.id && s.league.members.includes(s.player);
+  goal = sworn_() ? { kind: 'league' } : warGoal(s, s.player, r.id);
   open(() => {
     if (!r.alive) return '';
     const list = claims(s, r).slice(0, 6), friends = s.pacts.filter(p => p.includes(r.id) && !p.includes(s.player)).map(p => s.realms[p[0] === r.id ? p[1] : p[0]]);
@@ -47,9 +48,9 @@ acts.war = a => {
     const mine = realmPower(s, s.player), theirs = realmPower(s, r.id) + friends.reduce((n, f) => n + realmPower(s, f.id), 0);
     const row = (on: boolean, act: string, b: string | number, t: string, sub: string) => `<div class="check ${on ? 'on' : ''}" data-act="${act}" data-a="${b}"><i></i><div class="grow">${t} <small>${sub}</small></div></div>`;
     return `<div class="head">${charFace(s, ruler(s, r), 72)}<div class="grow"><h2>War on ${esc(r.name)}</h2><small>Your strength ${n0(mine)}, theirs ${n0(theirs)}${friends.length ? ` with ${friends.map(f => esc(f.name)).join(', ')}` : ''}</small></div></div>
-    <h3>What for?</h3>${list.map(id => { const y = s.systems[id]; return row(goal?.kind === 'claim' && goal.sys === id, 'aim', id, y.name, `${y.kind}, richness ${y.rich}${near(s, id).some(n => s.systems[n].owner === s.player) ? ', on your border' : ''}`); }).join('')}
-    ${row(goal?.kind === 'fealty', 'aim', 'fealty', 'Make them kneel', 'They keep their lands and become your vassal')}
-    <p>The system you name is cheap to ask for at the peace table. Everything else costs more. ${r.liege === s.player ? '<span class="bad">They are your vassal. Your other vassals will not forget it.</span>' : ''}${pact(s, r.id, s.player) ? '<span class="bad">You have a pact with them. Everyone will hear that you broke it.</span>' : ''}</p>
+    <h3>What for?</h3>${sworn_() ? row(true, 'none', '', 'March with the coalition', `${s.league!.members.filter(m => m !== s.player).map(m => esc(s.realms[m].name)).join(', ')} join in on the first day`) : list.map(id => { const y = s.systems[id]; return row(goal?.kind === 'claim' && goal.sys === id, 'aim', id, y.name, `${y.kind}, richness ${y.rich}${near(s, id).some(n => s.systems[n].owner === s.player) ? ', on your border' : ''}`); }).join('')}
+    ${sworn_() ? '' : row(goal?.kind === 'fealty', 'aim', 'fealty', 'Make them kneel', 'They keep their lands and become your vassal')}
+    <p>${sworn_() ? 'Win clearly and their strongest lord breaks loose as well. Unhappy vassals of theirs may change sides at once.' : 'The system you name is cheap to ask for at the peace table. Everything else costs more.'} ${r.liege === s.player ? '<span class="bad">They are your vassal. Your other vassals will not forget it.</span>' : ''}${pact(s, r.id, s.player) ? '<span class="bad">You have a pact with them. Everyone will hear that you broke it.</span>' : ''}</p>
     <div class="row end">${btn('Not now', 'close')}${btn('Declare war', 'warYes', r.id, { cls: 'primary', off: goal ? '' : 'Choose a reason' })}</div>`;
   });
 };

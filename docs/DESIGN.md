@@ -118,10 +118,64 @@ keep their own name and colour inside that border.
 - **The oath has three terms:** how much tribute, whether they fight when you are attacked, always or never, and whether they may
   start wars of their own. Every term moves their loyalty, and the card lists each reason.
 - **An unhappy vassal** starts looking for a way out, comes to you with a demand, and leaves if refused, as a war if need be. Kept
-  happy, they send ships, come to your wars, and may agree to become a lord in your own realm.
+  happy, they send ships and come to your wars.
 - **Ways to get one:** install a house, raise a lord, make a beaten ruler kneel at the peace table, or ask a friendly small house.
 - **Attack a vassal and you face the liege.** That holds for everybody, so look at who stands behind a small house.
 - A relative on a throne founds a branch: same name, own line, own interests.
+
+## Many vassals, or one realm
+
+Vassals are the quick way to grow and integrating them is the way to keep it. Neither is right all the time.
+
+- **A crown can keep a few oaths.** Two, plus the ruler's charm, an envoy, and one more for every five worlds of your own. Every oath past
+  that makes all vassals 12 less loyal and loses a tenth of all tribute. The way to hold more vassals is a bigger realm of your own.
+- **Strong vassals are listened to.** Above 35% of your strength they start holding tribute back, so they arm on purpose. Weak ones get integrated.
+- **Integration.** After two years, with some loyalty and land that touches yours, you can draw a vassal in. It takes about five years and
+  credits; a good steward and family ties make it faster. They stay as a lord, their best fleet becomes yours, and the oath is free again. A big realm can draw in several at once.
+  The other vassals watch, and trust you less for some years.
+- **A realm in one piece is a market.** Every joined-up world of your own past the sixth adds 1.2% to all of them, up to 36%. Vassals do not count.
+- **Compacts.** Unhappy vassals find each other, choose a leader, and wait until they are strong enough. Then they ask for a charter (light tribute, help
+  only when you are attacked, wars of their own, nobody integrated for eight years, and no new compact in that time). Sign, buy the leader off so that the others never trust them again, or refuse and fight them all.
+
+Measured with bots (`scripts/vassals.ts 6 40`: six galaxies, 40 years, a neighbour is handed over as a vassal every year for the first 28):
+
+| How the crown treats its vassals | Own worlds | Own fleet | Vassals, most and at the end | Fleet with vassals |
+|---|---|---|---|---|
+| Takes every one it can get | 13.8 | 4952 | 10.5, then 5.5 | 20349 |
+| Keeps as many as it can hold | 17.2 | 6170 | 7.7, then 6.7 | 24776 |
+| The same, and integrates them | 26.2 | 11216 | 7.3, then 3.7 | 23229 |
+
+## Trade roads, gates and coalitions
+
+- Stations and ports trade along the lanes, and both ends earn. The best road is the shortest one that is open. T draws them.
+- **Whoever holds a gate on the road decides**: open to all (they like you for it), a toll, or shut. A shut gate sends trade the long way round or stops it, and the houses
+  at both ends know whose gate it was.
+- **Three houses cut off by the same gates make a coalition**, however small the owner is. It goes home when the gates open.
+- **You can call one too**, against anybody who made enough enemies. Each house shows why it would or would not join. When a coalition marches, the
+  target's unhappiest vassals may change sides.
+- Free traders carry only so much: each lot of alloy bought in a hurry makes the next one 6% dearer.
+
+## Big ships
+
+Titans behind tenders used to beat every mixed fleet of the same price without losses, and from a corner nothing could reach them. Now:
+
+- One ship can only be repaired so fast, however many tenders stand behind it, and titans do not inspire each other.
+- The rim of the field is debris: no shields come back there and hits bite a third deeper. A corner is cover from two sides and a trap.
+- Attackers wait for the rest of their fleet instead of arriving one squadron at a time.
+- A titan costs 1.7 times what its strength alone would, each one in service makes the next a quarter dearer, and it eats in proportion to its size.
+
+Win rate of a one-class fleet against the five mixed house styles at the same battle price (`scripts/blobs.ts 2000 3`, 15 battles each, 10 for the first row):
+
+| Fleet | Left to its commander | Held in a corner |
+|---|---|---|
+| Titans and tenders, before | 100% | 100% |
+| Titans and tenders, now | 7% | 13% |
+| Titans only | 7% | 33% |
+| Dreadnoughts only | 40% | 33% |
+| Battleships only | 73% | 67% |
+| Cruisers only | 93% | 0% |
+
+Still open: a fleet of only cruisers, left to its commander, beats most mixed fleets.
 
 ## People at war
 
@@ -157,7 +211,7 @@ In the test for this, eight of nine rash rulers took the bait, and no wise ruler
 2. **Lords are the late game.** A lord's guard ships grow with their holdings. Strong, unhappy lords find each
    other, make a demand, and if refused they leave together as one new realm with real fleets. A big empire's
    next equal opponent is made out of its own characters. AI empires break by exactly the same rules.
-3. **The League.** When one realm towers over the rest, a named rival gathers the others against it. That is a big
+3. **The League** (one kind of coalition). When one realm towers over the rest, a named rival gathers the others against it. That is a big
    war you can fight today, or take apart by marrying, paying or befriending its members.
 4. **The galaxy grows.** When one realm dominates the known map, a far gate opens on a new sector holding a
    realm of comparable strength. There is always a peer, so there is no "last ten boring provinces".
@@ -222,7 +276,7 @@ the map shows houses and not systems.
 6. **All acceptance rules are visible and certain.** Crusader Kings hides more. Certain is less dramatic but never
    feels cheap.
 7. **No aliens, faith or culture yet.** Human houses only.
-8. **Vassals count for half** when the others weigh a League. Growing through vassals is safer than through conquest, not free.
+8. **Vassals count for three quarters** when the others weigh a League. Growing through vassals is safer than through conquest, not free.
 9. **Rebels want independence**, never your throne.
 10. **Crossfire stops at two extra directions (+20%)**, so splitting is worth it but five tiny fleets are not a trick.
 11. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.

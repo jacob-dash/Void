@@ -55,6 +55,10 @@ export interface Squad {
   /** Inside a friendly repair tender's shield relay: shields regenerate much faster. */
   supported: boolean;
   attackers: number;
+  /** Too close to the edge of the field: gas and debris eat at shields and every hit bites deeper. */
+  fringe: boolean;
+  /** How far ahead of its own army it is, seen from the enemy (AI fleets wait for each other). */
+  lead: number;
   strike: boolean;
   strikeX: number;
   strikeY: number;
@@ -101,6 +105,8 @@ export class World {
   cd1: Float32Array;
   flash: Float32Array;
   launchCd: Float32Array;
+  /** Repairs this ship can still take this second. */
+  mend: Float32Array;
   target: Int32Array;
   squad: Int32Array;
   slot: Int32Array;
@@ -174,7 +180,7 @@ export class World {
     const f = () => new Float32Array(cap);
     this.x = f(); this.y = f(); this.px = f(); this.py = f(); this.vx = f(); this.vy = f();
     this.heading = f(); this.hp = f(); this.shield = f(); this.cd0 = f(); this.cd1 = f();
-    this.flash = f().fill(-10); this.launchCd = f();
+    this.flash = f().fill(-10); this.launchCd = f(); this.mend = f();
     const i = () => new Int32Array(cap);
     this.target = i(); this.squad = i(); this.slot = i(); this.parent = i();
     this.free = i();
@@ -239,7 +245,7 @@ export class World {
       stance: STANCE_AGGRESSIVE,
       cx: x, cy: y, radius: 0, health: 1, alive: true,
       interdicted: false, inspired: false, supported: false, attackers: 0,
-      strike: false, strikeX: 0, strikeY: 0,
+      fringe: false, lead: 0, strike: false, strikeX: 0, strikeY: 0,
       jumpCd: 0, jumpCharge: 0, jumpX: 0, jumpY: 0,
       aiTimer: (this.rnd() * 40) | 0,
       selected: false,

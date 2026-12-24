@@ -1,13 +1,28 @@
 // Brings saves from the first version up to date. The old galaxy stays its old size.
 import { garrCap } from './worlds.ts';
 import { newOath } from './vassals.ts';
-import { points, type Char, type Post, type State } from './core.ts';
+import { survey } from './trade.ts';
+import { YEAR, points, type Char, type Post, type State } from './core.ts';
 
 export function migrate(s: State): State {
   if (s.v < 2) first(s);
   if (s.v < 3) worlds(s);
   if (s.v < 4) oaths(s);
+  if (s.v < 5) lanes(s);
   return s;
+}
+/** Version 5: trade roads, compacts of vassals, and drawing vassals into the realm. */
+function lanes(s: State): void {
+  for (const r of Object.values(s.realms)) {
+    r.bloc = null; r.toll = 0;
+    if (r.oath) { r.oath.since ??= s.day - 5 * YEAR; r.oath.merge ??= -1; r.oath.dues ??= 0.22; }
+    // Big ships are worth more points now: the yardstick for a lost fleet has to follow.
+    r.peak = Math.max(r.peak, s.fleets.filter(f => f.realm === r.id && !f.levy).reduce((n, f) => n + points(f.ships), 0));
+  }
+  if (s.league) s.league.why = 'size';
+  s.trade = { day: s.day, routes: [], pay: {}, toll: {}, grudge: {}, market: {} };
+  survey(s);
+  s.v = 5;
 }
 /** Version 4: client houses become vassals with an oath, and ships can be ordered ahead. */
 function oaths(s: State): void {
@@ -20,7 +35,7 @@ function oaths(s: State): void {
   }
   // A vassal of a vassal serves the one at the top.
   for (const r of all) for (let i = 0; i < 9 && r.liege && s.realms[r.liege]?.liege; i++) r.liege = s.realms[r.liege].liege === r.id ? 0 : s.realms[r.liege].liege;
-  for (const r of all) if (r.liege) r.oath = newOath();
+  for (const r of all) if (r.liege) r.oath = newOath(s.day - 5 * YEAR);
   // Some old starts gave a lord's world to another house: tidy what that left behind.
   for (const y of s.systems) if (y.lord && !s.realms[y.owner]?.lords[y.lord]) y.lord = 0;
   for (const r of all) for (const id of Object.keys(r.lords).map(Number)) if (!s.systems.some(y => y.owner === r.id && y.lord === id)) delete r.lords[id];

@@ -5,7 +5,7 @@ import {
   type Char, type Post, type Realm, type Skill, type State,
 } from '../dynasty/core.ts';
 import {
-  MATCHMAKER, POST_IDS, acceptFealty, breakPact, callAlly, doCallAlly, doExecute, doRansom, doRecruit, doRelease, fealtyOffer, findMatch, gift, giftCost, matchOffer, matches, pactOffer, ransomPrice, recruitOffer, seat, swearPact, warBlock, wed,
+  MATCHMAKER, POST_IDS, acceptFealty, breakPact, callAlly, doCallAlly, doExecute, doRansom, doRecruit, doRelease, coalitionBlock, fealtyOffer, findMatch, gift, giftCost, matchOffer, matches, pactOffer, ransomPrice, recruitOffer, seat, swearPact, warBlock, wed,
 } from '../dynasty/actions.ts';
 import { MOTIVE_TEXT, TIE, TRAIT_TEXT, children, heirs, loyalty, loyaltyReasons, memNow, opinion, reasons, remember, single, sum } from '../dynasty/people.ts';
 import { callBanners, lordWish, rebels } from '../dynasty/politics.ts';
@@ -95,6 +95,7 @@ export function card(s: State, c: Char): string {
     else h += ask('Swear a pact', 'pact', r.id, pactOffer(s, r));
     if (r.liege !== s.player) h += ask('Ask them to become your vassal', 'fealty', r.id, fealtyOffer(s, r));
     b.push(btn(`Send a gift (${giftCost} cr)`, 'gift', r.id, { off: me(s).credits < giftCost ? `Needs ${giftCost} credits` : hostile(s, r.id, s.player) ? 'You are at war' : '' }));
+    if (!r.liege && !allied(s, r.id, s.player)) b.push(btn('Call a coalition', 'coalition', r.id, { tip: coalitionBlock(s, r) || 'See who would march with you, and why.' }));
     b.push(w ? btn('Peace table', 'peace', w.id, { cls: 'primary' }) : btn('Declare war', 'war', r.id, { cls: 'danger', off: warBlock(s, r) }));
   }
   if (single(s, c) && (mine || foreign) && (mine ? c.dyn === me(s).dyn : true)) b.push(btn('Arrange a marriage', 'match', c.id));
