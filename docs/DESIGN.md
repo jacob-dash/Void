@@ -100,11 +100,21 @@ hunt fleets that move about in their own space.
 
 ## Worlds, slots and walls
 
-Right click a world to open it. A world has **building slots**: six at home, elsewhere two and one more for each point of richness (up to five).
-One building takes one slot, stays there and is improved where it stands. Clearing it gives nothing back. So a world is a choice.
+Right click a world to open it. The bar along the bottom is its surface, the way Stellaris does it: districts, building slots, and a queue.
+Every world has its own, home included.
 
-- **Eight buildings:** fortress, works (more yield, four levels), naval base (supply and rest), port (haulers and trade), foundry (alloy on the
-  spot, no haulers), shipyard (all wings build faster), barracks (a larger garrison that recovers faster) and academy (your people learn faster).
+- **Districts** take no slot. Works (fields, mines, gas wells or markets, by what the world yields) go up to four. A **city**, up to three, opens
+  one more building slot and pays a little tax.
+- **Building slots:** five at home, elsewhere one and one more for each point of richness (up to four), plus the cities. Click an empty one and choose
+  from the list. Each entry says what it would give on this very world. One building takes one slot, stays there and is improved where it stands.
+  It can be replaced or demolished, which gives nothing back. So a world is a choice.
+- **The queue** holds up to eight things per world. Each is paid for when it starts, so a plan can be laid down without the money. What
+  waits for money is served in the order it was asked for, across all worlds, and auto build spends nothing meanwhile. Calling off returns
+  what was paid in full, and drops what no longer has a slot.
+- **On a governor's world** you can build too, and they remember it. On a vassal's you pay for one thing at a time, without a queue.
+- **Eleven buildings:** fortress, naval base (supply and rest), port (haulers and trade), foundry, dome farms and exchange (alloy, food and
+  credits on the spot, no haulers), storehouse, shipyard (all wings build faster), barracks (a larger garrison that recovers faster),
+  academy (your people learn faster) and magistrate (rule one more world yourself, two at most).
 - **Natural strongholds.** About one world per region, on the lanes that lead out of it, has ground made for a wall: a black reef, a ring of debris and
   so on. The map marks them with a small mountain. Only there can a fortress reach the last two stages, and it holds a fifth more.
   Everywhere else it ends at stage four.
@@ -126,7 +136,7 @@ other worlds get walls where a gate would shut land off, a port where four or mo
 one thing at a time: ships first when the fleet is thin or there is a war, otherwise rooms, worlds, then ships.
 
 **Every world has a switch of its own,** on its screen and in a list under Station, Worlds. The switch for all worlds is only the default, and pressing it clears the others.
-Rooms, crews and haulers exist only at home.
+Rooms, crews and haulers exist only at home. What a world has built on its surface is separate from that.
 
 Two more switches are on Court. **Appoint governors by itself**: when you hold more worlds than you can run, the farthest goes to a content
 governor next door or to the best person free. **Find teachers by itself**: once a year, for everyone of the family who is learning nothing.

@@ -57,7 +57,7 @@ export const guards = (s: State, r: number) => (s.deals ?? []).filter(d => d.kin
 
 // ---- Buying a world -------------------------------------------------------------------------------------
 
-export const landPrice = (y: Sys) => 140 + 60 * y.rich + 40 * y.works + 50 * y.bastion + 40 * y.port + 30 * (y.extra?.length ?? 0) + (y.hold ? 80 : 0);
+export const landPrice = (y: Sys) => 140 + 60 * y.rich + 40 * y.works + 40 * (y.city ?? 0) + 50 * y.bastion + 40 * y.port + 30 * (y.extra?.length ?? 0) + (y.hold ? 80 : 0);
 export function buyOffer(s: State, id: number): Offer {
   const y = s.systems[id], r = s.realms[y.owner], p = me(s), out: Reason[] = [{ v: -26, text: 'Nobody sells land lightly' }];
   if (!r || r.reaver) return offer(out, 'Nobody to buy from');

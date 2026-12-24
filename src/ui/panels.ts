@@ -7,7 +7,7 @@ import {
 import { HOLDS } from '../dynasty/gen.ts';
 import { LAWS, foundBlock, level } from '../dynasty/law.ts';
 import { buyRow } from './affairs.ts';
-import { BUILD, FORT, PLAN, covered, garrCap, gate, maxOf, zoneOf, reach, sealed, shield, shields, siegeForecast } from '../dynasty/worlds.ts';
+import { FORT, PLAN, covered, garrCap, gate, levelOf, maxOf, nameOf, zoneOf, reach, sealed, shield, shields, siegeForecast } from '../dynasty/worlds.ts';
 import { GIVES, KIND, fortName, richText, siegeText, worldRows } from './planet.ts';
 import { GUARD, front, fronts, type Front } from '../dynasty/fronts.ts';
 import { buyHauler, buyModule, command, halve, haulerBlock, lacks, scrapModule, split } from '../dynasty/actions.ts';
@@ -189,7 +189,7 @@ function sysPanel(s: State, id: number): string {
   if (y.bastion || y.garr) h += `<div class="kv"${tip(`${FORT[y.bastion].text}<br>${gate(y) ? 'The lanes here are closed to enemies.' : ''}`)}><span>${fortName(y)}</span><b>garrison ${n0(y.garr)} of ${garrCap(y)}</b></div>`;
   if (mine) {
     const job = y.job, cut = shields(s, s.player, id);
-    if (job) h += `<div class="kv"><span>Building ${BUILD[job.kind].name.toLowerCase()}</span><b>${Math.ceil(job.left)} days</b></div>${meter(job.total - job.left, job.total, 'mid')}`;
+    if (job) h += `<div class="kv"><span>Building ${nameOf(y, job.kind, levelOf(y, job.kind) + 1).toLowerCase()}</span><b>${Math.ceil(job.left)} days</b></div>${meter(job.total - job.left, job.total, 'mid')}`;
     if (y.plan) h += `<div class="kv"><span>Becoming a</span><b>${PLAN[y.plan].name.toLowerCase()}</b></div>`;
     if (y.depot >= 0) h += `<div class="kv"${tip('Feeds fleets up to two jumps away. Haulers fill it on their own.')}><span>Naval base</span><b>${n0(y.depot)} of ${DEPOT_CAP}</b></div>`;
     if (!seat && !y.lord) h += `<div class="kv"${tip('Haulers collect this on their own. When the pile is full, the rest is lost.')}><span>Waiting for haulers</span><b class="${y.pile > PILE_CAP - 5 ? 'bad' : ''}">${n0(y.pile)} of ${PILE_CAP}</b></div>`;
@@ -198,7 +198,7 @@ function sysPanel(s: State, id: number): string {
   } else if (!o) h += `<p class="soft wrap">Unclaimed. Park a fleet here for 6 days, and pay ${CLAIM.alloy} alloy and ${CLAIM.credits} credits for the outpost.</p>`;
   else if (o.reaver) h += '<p class="soft wrap">Reavers raid haulers that pass. Beat them, then stay 6 days to claim the system.</p>';
   if (o && serves(s, o.id, s.player)) {
-    if (y.job) h += `<div class="kv"><span>Building ${BUILD[y.job.kind].name.toLowerCase()}</span><b>${Math.ceil(y.job.left)} days</b></div>`;
+    if (y.job) h += `<div class="kv"><span>Building ${nameOf(y, y.job.kind, levelOf(y, y.job.kind) + 1).toLowerCase()}</span><b>${Math.ceil(y.job.left)} days</b></div>`;
     h += `<div class="row wrap">${btn('Your vassal', 'realm', o.id, { cls: 'primary', tip: 'Loyalty, the oath, and what you can ask.' })}${btn('Look closer', 'enter', id, { tip: 'Ask for a fortress here, or pay for one.' })}</div>`;
   } else if (o && !mine && !o.reaver) h += `${y.garr > 0 && !y.occ ? `<div class="kv"${tip('Your whole fleet against the garrison alone.')}><span>With all you have</span>${siegeText(siegeForecast(y, realmPower(s, s.player)), false)}</div>` : ''}${buyRow(s, id)}<div class="row wrap">${btn('Look closer', 'enter', id)}</div>`;
   if (here.length) h += `<h3>Fleets here</h3>${here.map(f => (f.realm === s.player ? fleetRow(s, f) : `<div class="item" data-act="fleet" data-a="${f.id}"><div class="grow"><b>${realmDot(s.realms[f.realm], f.name)}</b><small>${Math.round(shipCount(f))} ships${s.chars[f.cmd] ? `, ${esc(fullName(s, s.chars[f.cmd]))}` : ''}</small></div><b class="num">${n0(points(f.ships))}</b></div>`)).join('')}`;

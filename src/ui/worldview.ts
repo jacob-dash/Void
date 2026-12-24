@@ -2,7 +2,9 @@
 // closes around the planet stage by stage, docks, the garrison, and whoever is besieging it.
 
 import { hostile, near, shipCount, type Build, type State, type Sys } from '../dynasty/core.ts';
-import { BUILD, FORT, WORKS_MAX, buildBlock, buildCost, garrCap, gate, has, levelOf, maxOf, sites, used } from '../dynasty/worlds.ts';
+import { WORKS_MAX, garrCap, gate, has, levelOf, maxOf, nameOf } from '../dynasty/worlds.ts';
+import { TINT, icon } from './icons.ts';
+
 
 type Kind = Sys['kind'];
 /** Deep, low, high and top colours of the surface. */
@@ -28,6 +30,8 @@ function noise(seed: number): (x: number, y: number, z: number) => number {
 
 export class WorldView {
   hover: Hot | null = null;
+  /** Height of the bar along the bottom, which the planet keeps clear of. */
+  foot = 0;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private w = 1; private h = 1; private dpr = 1;
@@ -87,8 +91,8 @@ export class WorldView {
     c.fillStyle = '#100f0e'; c.fillRect(0, 0, this.w, this.h);
     for (const [a, b, r, o] of this.stars) { c.fillStyle = `rgba(236,226,210,${o})`; c.fillRect(a * this.w, b * this.h, r, r); }
     // Between the two side panels.
-    const L = 290, Rr = 340, cx = L + (this.w - L - Rr) / 2, cy = 52 + (this.h - 52) / 2, free = Math.min(this.w - L - Rr, this.h - 90);
-    const r = Math.round(Math.max(70, Math.min(170, free * 0.215))), ring = r * 1.62;
+    const L = 290, Rr = 340, cx = L + (this.w - L - Rr) / 2, H = this.h - this.foot, cy = 52 + (H - 52) / 2, free = Math.min(this.w - L - Rr, H - 70);
+    const r = Math.round(Math.max(54, Math.min(170, free * 0.215))), ring = r * 1.62;
     this.hots = [];
 
     this.lanes(s, y, cx, cy, ring * 1.42, now);
@@ -98,33 +102,27 @@ export class WorldView {
 
     this.wall(y, cx, cy, ring, color, own, true, now);
     c.drawImage(this.paint(y, r), cx - r, cy - r, r * 2, r * 2);
-    this.cities(s, y, cx, cy, r, own);
+    this.cities(s, y, cx, cy, r);
     this.wall(y, cx, cy, ring, color, own, false, now);
     this.garrison(y, cx, cy, ring, color, now);
-    this.dock(s, y, 'base', cx - ring * 1.02, cy + r * 1.12, color, own, now);
-    this.dock(s, y, 'port', cx + ring * 1.02, cy + r * 1.12, color, own, now);
-    this.moons(y, cx, cy, r, color, now);
+    this.dock(y, 'base', cx - ring * 1.02, cy + r * 1.12, color, now);
+    this.dock(y, 'port', cx + ring * 1.02, cy + r * 1.12, color, now);
+    this.moons(y, cx, cy, r, now);
     this.fleets(s, y, cx, cy, ring, now);
-    if (own) {
+    if (y.bastion || y.job?.kind === 'fort') {
       // One clear handle for the wall, since the ring itself is large.
       const at = { x: cx, y: cy + ring * TILT + 34 }, on = this.hover?.kind === 'fort';
       this.hots.push({ kind: 'fort', id: 0, ...at, r: 30 });
-      this.label(s, y, 'fort', at.x, at.y, on);
+      this.label(y, 'fort', at.x, at.y, on);
     }
   }
 
-  private label(s: State, y: Sys, k: Build, x: number, py: number, on: boolean): void {
-    const c = this.ctx, lvl = levelOf(y, k), max = maxOf(y, k);
-    const name = k === 'fort' ? (lvl ? FORT[lvl].name : 'No fortress') : BUILD[k].name, job = y.job?.kind === k ? y.job : null;
-    const no = buildBlock(s, s.realms[s.player], y, k), cost = buildCost(y, k);
-    const line = job ? `${Math.ceil(job.left)} days left` : lvl >= max ? (max > 1 ? 'complete' : 'built') : no || `${k === 'fort' ? `${FORT[lvl + 1].name}: ` : ''}${cost.alloy} alloy, ${cost.credits} credits`;
+  private label(y: Sys, k: Build, x: number, py: number, on: boolean): void {
+    const c = this.ctx, lvl = levelOf(y, k), max = maxOf(y, k), job = y.job?.kind === k ? y.job : null, t = `${nameOf(y, k, Math.max(1, lvl))}${max > 1 && lvl ? ` ${lvl}/${max}` : ''}`;
     c.textAlign = 'center';
     c.font = '600 13px "Segoe UI", sans-serif'; c.lineWidth = 4; c.strokeStyle = 'rgba(16,15,14,.85)';
-    const t = `${name}${max > 1 ? ` ${lvl}/${max}` : ''}`;
     c.strokeText(t, x, py); c.fillStyle = on ? '#e48a6c' : '#ece8e1'; c.fillText(t, x, py);
-    c.font = '12px "Segoe UI", sans-serif'; c.strokeText(line, x, py + 16);
-    c.fillStyle = job ? '#d9a657' : !no ? '#7fbf8f' : '#8a847a'; c.fillText(line, x, py + 16);
-    if (job) { c.fillStyle = '#2a2926'; c.fillRect(x - 40, py + 22, 80, 4); c.fillStyle = '#d9a657'; c.fillRect(x - 40, py + 22, 80 * (1 - job.left / job.total), 4); }
+    if (job) { c.fillStyle = '#2a2926'; c.fillRect(x - 40, py + 7, 80, 4); c.fillStyle = '#d9a657'; c.fillRect(x - 40, py + 7, 80 * (1 - job.left / job.total), 4); }
   }
 
   /** Roads out: where each lane goes, and whether this world holds it shut. */
@@ -147,13 +145,13 @@ export class WorldView {
 
   /** Six stretches of wall. The far half is drawn before the planet, the near half after it. */
   private wall(y: Sys, cx: number, cy: number, R: number, color: string, own: boolean, back: boolean, now: number): void {
-    const c = this.ctx, next = y.job?.kind === 'fort' ? y.bastion : own ? y.bastion : -1;
+    const c = this.ctx, next = y.job?.kind === 'fort' ? y.bastion : -1;
     for (let i = 0; i < maxOf(y, 'fort'); i++) {
       // Built from the front outwards, so the first stages can be seen.
       const at = Math.PI / 2 + [0, 1, -1, 2, -2, 3][i] * SEG, a0 = at - SEG / 2 + GAP, a1 = at + SEG / 2 - GAP, far = Math.sin(at) < 0.01;
       if (far !== back) continue;
       if (i >= y.bastion) {
-        if (i !== next) { if (!own) continue; c.strokeStyle = 'rgba(138,132,122,.16)'; } else c.strokeStyle = this.hover?.kind === 'fort' ? 'rgba(228,138,108,.95)' : y.job?.kind === 'fort' ? 'rgba(217,166,87,.8)' : 'rgba(184,178,168,.45)';
+        if (i !== next) { if (!own || !y.bastion) continue; c.strokeStyle = 'rgba(138,132,122,.16)'; } else c.strokeStyle = this.hover?.kind === 'fort' ? 'rgba(228,138,108,.95)' : y.job?.kind === 'fort' ? 'rgba(217,166,87,.8)' : 'rgba(184,178,168,.45)';
         c.lineWidth = 2; c.setLineDash([6, 6]); c.beginPath(); c.ellipse(cx, cy, R, R * TILT, 0, a0, a1); c.stroke(); c.setLineDash([]);
         continue;
       }
@@ -178,36 +176,33 @@ export class WorldView {
   }
 
   /** The single-stage buildings, on platforms above the planet. */
-  private moons(y: Sys, cx: number, cy: number, r: number, color: string, now: number): void {
-    const c = this.ctx, list = (['foundry', 'yard', 'barracks', 'academy'] as const).filter(k => has(y, k) || y.job?.kind === k);
+  private icons = new Map<string, HTMLImageElement>();
+  private icon(k: Build, y: Sys): HTMLImageElement {
+    let img = this.icons.get(k);
+    if (!img) { img = new Image(); img.src = `data:image/svg+xml,${encodeURIComponent(icon(k, y.kind, 52).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ').replaceAll('var(--c)', TINT[k]))}`; this.icons.set(k, img); }
+    return img;
+  }
+  private moons(y: Sys, cx: number, cy: number, r: number, now: number): void {
+    const c = this.ctx, list = (['foundry', 'farm', 'exchange', 'store', 'yard', 'barracks', 'academy', 'court'] as const).filter(k => has(y, k) || y.job?.kind === k);
     list.forEach((k, i) => {
-      const a = -Math.PI / 2 + (i - (list.length - 1) / 2) * 0.62, x = cx + Math.cos(a) * r * 1.32, py = cy + Math.sin(a) * r * 1.32, busy = y.job?.kind === k ? y.job : null;
-      c.save(); c.translate(x, py); c.lineWidth = 2; c.strokeStyle = busy ? '#d9a657' : '#b8b2a8'; c.fillStyle = '#34312c';
+      // Above the planet, side by side. Each one shows the icon it has in its slot.
+      const wide = Math.min(62, (r * 3.4) / list.length), x = cx + (i - (list.length - 1) / 2) * wide, py = cy - r * 1.3 - 10 + Math.abs(i - (list.length - 1) / 2) ** 2 * 3, busy = y.job?.kind === k ? y.job : null, img = this.icon(k, y);
+      c.globalAlpha = busy ? 0.55 : 1; c.lineWidth = 2; c.strokeStyle = busy ? '#d9a657' : 'rgba(184,178,168,.7)'; c.fillStyle = '#2a2926';
       if (busy) c.setLineDash([4, 4]);
-      c.beginPath(); c.ellipse(0, 9, 23, 6, 0, 0, 7); c.fill(); c.stroke();
-      c.beginPath();
-      if (k === 'foundry') { c.rect(-13, -7, 26, 14); c.moveTo(-6, -7); c.lineTo(-6, -17); c.moveTo(6, -7); c.lineTo(6, -17); }
-      else if (k === 'yard') { c.moveTo(-15, 7); c.lineTo(-15, -14); c.lineTo(15, -14); c.lineTo(15, 7); c.moveTo(0, -14); c.lineTo(0, -5); }
-      else if (k === 'barracks') { c.moveTo(-15, 7); c.lineTo(-15, -8); c.lineTo(0, -16); c.lineTo(15, -8); c.lineTo(15, 7); }
-      else { c.arc(0, 0, 13, Math.PI, 0); c.lineTo(13, 7); c.lineTo(-13, 7); c.closePath(); }
-      c.fill(); c.stroke(); c.setLineDash([]);
-      if (!busy) {
-        c.fillStyle = k === 'foundry' ? `rgba(255,150,80,${0.65 + 0.3 * Math.sin(now / 300)})` : k === 'academy' ? '#8fb3c9' : color;
-        if (k === 'yard') { const q = ((now / 40) % 24) - 12; c.beginPath(); c.moveTo(9, 1); c.lineTo(-9, -4); c.lineTo(-9, 6); c.fill(); c.fillRect(q, -14, 3, 4); } else c.fillRect(-5, -2, 10, 7);
-      }
-      c.restore();
-      c.textAlign = 'center'; c.font = '12px "Segoe UI", sans-serif'; c.lineWidth = 3; c.strokeStyle = 'rgba(16,15,14,.85)';
-      const t = busy ? `${BUILD[k].name}, ${Math.ceil(busy.left)} days` : BUILD[k].name;
-      c.strokeText(t, x, py + 29); c.fillStyle = busy ? '#d9a657' : '#b8b2a8'; c.fillText(t, x, py + 29);
+      c.beginPath(); c.ellipse(x, py + 13, 20, 5, 0, 0, 7); c.fill(); c.stroke(); c.setLineDash([]);
+      if (img.complete && img.naturalWidth) c.drawImage(img, x - 13, py - 14 + Math.sin(now / 1500 + i) * 1.2, 26, 26);
+      c.globalAlpha = 1;
+      this.hots.push({ kind: k, id: 0, x, y: py, r: 22 });
     });
   }
 
-  private cities(s: State, y: Sys, cx: number, cy: number, r: number, own: boolean): void {
-    const c = this.ctx, spots = [[0.36, 0.22], [-0.2, 0.42], [0.5, -0.24], [-0.34, -0.12]], seat = s.realms[y.owner]?.seat === y.id;
-    for (let i = 0; i < WORKS_MAX; i++) {
-      const [u, v] = spots[i], x = cx + u * r, py = cy + v * r, built = i < y.works, next = i === y.works && own && (i > 0 || y.job?.kind === 'works' || used(y) < sites(s, y));
+  private cities(s: State, y: Sys, cx: number, cy: number, r: number): void {
+    const c = this.ctx, spots = [[0.36, 0.22], [-0.2, 0.42], [0.5, -0.24], [-0.34, -0.12], [0.08, -0.5], [0.05, 0.02], [-0.5, 0.28]], seat = s.realms[y.owner]?.seat === y.id;
+    for (let i = 0; i < 7; i++) {
+      const [u, v] = spots[i], x = cx + u * r, py = cy + v * r, city = i >= WORKS_MAX, k: Build = city ? 'city' : 'works', n0 = city ? i - WORKS_MAX : i, lvl = levelOf(y, k), built = n0 < lvl, next = n0 === lvl && y.job?.kind === k;
       if (built) {
-        const n = seat ? 46 : 30;
+        const n = (seat ? 46 : 30) + (city ? 34 : 0);
+        this.hots.push({ kind: k, id: i, x, y: py, r: r * 0.18 });
         for (let k = 0; k < n; k++) {
           const a = k * 2.399, d = Math.sqrt(k / n) * r * 0.19, q = ((k * 7919 + i * 31) % 100) / 100;
           c.fillStyle = `rgba(255,${190 + q * 40},${120 + q * 60},${0.35 + q * 0.6})`; const z = q > 0.8 ? 2.4 : 1.5;
@@ -215,18 +210,16 @@ export class WorldView {
         }
         const g = c.createRadialGradient(x, py, 0, x, py, r * 0.24); g.addColorStop(0, 'rgba(255,200,130,.28)'); g.addColorStop(1, 'rgba(255,200,130,0)'); c.fillStyle = g; c.beginPath(); c.arc(x, py, r * 0.24, 0, 7); c.fill();
       } else if (next) {
-        const on = this.hover?.kind === 'works', busy = y.job?.kind === 'works';
-        c.strokeStyle = on ? '#e48a6c' : busy ? '#d9a657' : 'rgba(236,232,225,.55)'; c.lineWidth = 1.6; c.setLineDash([4, 4]); c.beginPath(); c.arc(x, py, r * 0.17, 0, 7); c.stroke(); c.setLineDash([]);
-        if (busy) { c.lineWidth = 3; c.beginPath(); c.arc(x, py, r * 0.17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - y.job!.left / y.job!.total)); c.stroke(); }
-        c.fillStyle = c.strokeStyle; c.font = '600 12px "Segoe UI", sans-serif'; c.textAlign = 'center'; c.fillText('Works', x, py + 4);
-        this.hots.push({ kind: 'works', id: i, x, y: py, r: r * 0.19 });
+        c.strokeStyle = c.fillStyle = '#d9a657'; c.lineWidth = 3; c.beginPath(); c.arc(x, py, r * 0.17, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - y.job!.left / y.job!.total)); c.stroke();
+        c.lineWidth = 1.6; c.setLineDash([4, 4]); c.beginPath(); c.arc(x, py, r * 0.17, 0, 7); c.stroke(); c.setLineDash([]);
+        this.hots.push({ kind: k, id: i, x, y: py, r: r * 0.19 });
       }
     }
   }
 
-  private dock(s: State, y: Sys, k: 'base' | 'port', x: number, py: number, color: string, own: boolean, now: number): void {
+  private dock(y: Sys, k: 'base' | 'port', x: number, py: number, color: string, now: number): void {
     const c = this.ctx, built = k === 'base' ? y.depot >= 0 : y.port > 0, on = this.hover?.kind === k, busy = y.job?.kind === k;
-    if (!built && (!own || (!busy && used(y) >= sites(s, y)))) return;
+    if (!built && !busy) return;
     c.save(); c.translate(x, py);
     c.strokeStyle = built ? '#8a847a' : on ? '#e48a6c' : busy ? '#d9a657' : 'rgba(184,178,168,.5)'; c.lineWidth = built ? 3 : 1.6;
     if (!built) c.setLineDash([4, 4]);
@@ -246,7 +239,7 @@ export class WorldView {
       }
     }
     c.restore();
-    if (own) { this.hots.push({ kind: k, id: 0, x, y: py + 8, r: 42 }); this.label(s, y, k, x, py + 42, !!on); }
+    this.hots.push({ kind: k, id: 0, x, y: py + 8, r: 42 }); this.label(y, k, x, py + 40, !!on);
   }
 
   /** Every ship here stands for about a hundred strength of garrison. */
@@ -275,4 +268,3 @@ export class WorldView {
     }
   }
 }
-export const roomLeft = (s: State, y: Sys) => Math.max(0, sites(s, y) - used(y));

@@ -20,10 +20,11 @@ import { worldPage } from './ui/world.ts';
 import { hoverTip, mapLeft, mapRight, placeAt, placing, stationLeft, stationRight, topBar } from './ui/panels.ts';
 import { StationView } from './ui/stationview.ts';
 import { planetLeft, planetRight } from './ui/planet.ts';
+import { choose, chooseBuilding, picked, surface } from './ui/surface.ts';
 import { WorldView } from './ui/worldview.ts';
 import './ui/yard.ts';
 import './ui/crown.ts';
-import { BUILD, FORT, levelOf, maxOf } from './dynasty/worlds.ts';
+import { BUILD, FORT, nameOf } from './dynasty/worlds.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const map = new GalaxyView($<HTMLCanvasElement>('map')), deck = new StationView($<HTMLCanvasElement>('deck')), globe = new WorldView($<HTMLCanvasElement>('globe'));
@@ -148,6 +149,8 @@ function render(): void {
   put('top', topBar(s));
   put('left', G.screen === 'map' ? mapLeft(s) : G.screen === 'planet' ? planetLeft(s) : G.screen === 'station' ? stationLeft(s) : '');
   put('right', G.screen === 'map' ? mapRight(s) : G.screen === 'planet' ? planetRight(s) : G.screen === 'station' ? stationRight(s) : '');
+  const below = G.screen === 'planet' ? surface(s) : '';
+  put('dock', below); $('dock').classList.toggle('hidden', !below); globe.foot = below ? $('dock').offsetHeight + 10 : 0;
   put('page', G.screen === 'court' ? courtPage(s) : G.screen === 'world' ? worldPage(s) : G.screen === 'log' ? logPage(s) : '');
 }
 
@@ -232,7 +235,7 @@ addEventListener('keydown', e => {
   else if (k === 't') { acts.screen('map', ''); map.roads = !map.roads; }
   else if (k === '+' || k === '=') G.speed = G.last = SP[Math.min(2, SP.indexOf(G.speed) + 1)];
   else if (k === '-') G.speed = SP[SP.indexOf(G.speed) - 1] ?? 0;
-  else if (k === 'Escape') { if (G.modal?.free) close(); else if (G.screen === 'planet') G.screen = 'map'; else if (placing.kind) { placing.kind = ''; G.mod = 0; } else { G.sys = -1; G.fleet = 0; G.mod = 0; G.res = 0; } }
+  else if (k === 'Escape') { if (G.modal?.free) close(); else if (G.screen === 'planet') { const y = G.s.systems[G.sys]; if (y && picked(y)) choose(y, ''); else G.screen = 'map'; } else if (placing.kind) { placing.kind = ''; G.mod = 0; } else { G.sys = -1; G.fleet = 0; G.mod = 0; G.res = 0; } }
   else return;
   showTip('', 0, 0);
   dirty = true;
@@ -287,15 +290,16 @@ const gc = $<HTMLCanvasElement>('globe');
 gc.addEventListener('pointermove', e => {
   const h = globe.hover = globe.pick(e.offsetX, e.offsetY), y = G.s.systems[G.sys];
   gc.style.cursor = h ? 'pointer' : 'default';
-  showTip(!h || !y ? '' : h.kind === 'lane' ? `Go to ${G.s.systems[h.id].name}` : h.kind === 'fort' && y.bastion < maxOf(y, 'fort') ? `<b>${FORT[y.bastion + 1].name}</b><br>${FORT[y.bastion + 1].text}` : `<b>${BUILD[h.kind].name}</b><br>${BUILD[h.kind].text}`, e.clientX, e.clientY);
+  showTip(!h || !y ? '' : h.kind === 'lane' ? `Go to ${G.s.systems[h.id].name}` : `<b>${nameOf(y, h.kind)}</b><br>${h.kind === 'fort' && y.bastion ? FORT[y.bastion].text : BUILD[h.kind].text}`, e.clientX, e.clientY);
 });
 gc.addEventListener('pointerleave', () => { globe.hover = null; showTip('', 0, 0); });
 gc.addEventListener('pointerup', e => {
   if (e.button === 2) { G.screen = 'map'; showTip('', 0, 0); dirty = true; return; }
   const h = globe.pick(e.offsetX, e.offsetY), y = G.s.systems[G.sys];
-  if (!h || !y) return;
-  if (h.kind === 'lane') G.sys = h.id;
-  else if (levelOf(y, h.kind) < maxOf(y, h.kind)) acts.develop(String(y.id), h.kind);
+  if (!y) return;
+  if (!h) choose(y, '');
+  else if (h.kind === 'lane') G.sys = h.id;
+  else chooseBuilding(G.s, y, h.kind);
   dirty = true;
 });
 for (const c of [mc, dc, gc]) c.addEventListener('contextmenu', e => e.preventDefault());

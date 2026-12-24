@@ -8,7 +8,7 @@ import * as H from '../src/dynasty/houses.ts';
 import * as V from '../src/dynasty/vassals.ts';
 import { setToll } from '../src/dynasty/trade.ts';
 import { grantCharter, riseUp, startMerge } from '../src/dynasty/compact.ts';
-import { BUILDS, PLANS, raze } from '../src/dynasty/worlds.ts';
+import { BUILDS, PLANS, cancelBuild, hasten, queueAt, raze, swapBuild } from '../src/dynasty/worlds.ts';
 import * as C from '../src/dynasty/claims.ts';
 import * as D from '../src/dynasty/deals.ts';
 import * as L from '../src/dynasty/law.ts';
@@ -42,7 +42,7 @@ function act(s: State, q: { rng: number }): void {
     case 0: case 1: case 2: case 3: { const k = pick(q, Object.keys(MODS).filter(x => x !== 'hall')); A.buyModule(s, k, int(q, 0, GRID_W - 1), int(q, 0, GRID_H - 1)); break; }
     case 4: queueWing(s, r, int(q, 1, CLS_NAME.length - 1)); break;
     case 5: A.buyHauler(s); break;
-    case 6: A.develop(s, y.id, 'works'); if (chance(q, 0.3)) y.plan = pick(q, ['', ...PLANS]); break;
+    case 6: { const n = int(q, 0, 5), k = pick(q, BUILDS); if (n < 2) queueAt(s, r, y, k, int(q, 0, 7)); else if (n === 2) cancelBuild(s, r, y, int(q, -1, 3)); else if (n === 3) hasten(s, r, y, int(q, 0, 4)); else if (n === 4) swapBuild(s, r, y, pick(q, BUILDS), k); } A.develop(s, y.id, 'works'); if (chance(q, 0.3)) y.plan = pick(q, ['', ...PLANS]); break;
     case 7: A.develop(s, y.id, pick(q, ['base', 'port'])); if (y.depot >= 0) r.rally = y.id; break;
     case 8: A.develop(s, y.id, 'fort'); break;
     case 9: case 10: if (f) orderFleet(s, f, int(q, 0, s.systems.length - 1)); break;

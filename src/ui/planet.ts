@@ -3,15 +3,15 @@
 
 import {
   JUMP, adult, age, allied, crown, fleetPower, fullName, governed, isLord, reachOf, me, near, neighbours, realmPower, ruler, serves, vassals,
-  type Build, type Char, type Plan, type State, type Sys,
+  type Char, type Plan, type State, type Sys,
 } from '../dynasty/core.ts';
-import { develop, doRecruit, recruitOffer, type Offer } from '../dynasty/actions.ts';
+import { doRecruit, recruitOffer, type Offer } from '../dynasty/actions.ts';
 import { DEPOT_CAP, LOAD, PILE_CAP, haulsFor, jumps, portPay, yieldOf } from '../dynasty/economy.ts';
 import { NEW_HOUSE, freeBlock, hopefuls, installInvited, installNew, inviteOffer, invitees, setFree, type Hopeful } from '../dynasty/houses.ts';
 import { loyalty, opinion } from '../dynasty/people.ts';
 import { grant, lordCandidates } from '../dynasty/politics.ts';
 import {
-  BUILD, BUILDS, FORT, FORT_MAX, PLAN, PLANS, RESERVE, STYLE, buildBlock, buildCost, garrCap, gate, levelOf, maxOf, nextStep, purpose, raze, selfBuilt, shield, shields, siegeForecast, sites, styleOf, used, zoneOf,
+  FORT, PLAN, PLANS, RESERVE, STYLE, buildCost, garrCap, gate, levelOf, maxOf, nameOf, nextStep, purpose, selfBuilt, shield, shields, siegeForecast, sites, styleOf, used, zoneOf,
   type Siege,
 } from '../dynasty/worlds.ts';
 import { HOLDS } from '../dynasty/gen.ts';
@@ -21,6 +21,7 @@ import { cede, fealty, makeVassal } from '../dynasty/vassals.ts';
 import { vassalRow } from './crown.ts';
 import { G, acts, btn, close, esc, fig, meter, n0, open, realmDot, signed, tip, toast, tone, whyList, the } from './ctx.ts';
 import { charFace } from './portrait.ts';
+import { pickPanel, strip } from './surface.ts';
 
 export const KIND = { food: 'Farm world', ore: 'Ore belts', fuel: 'Gas giant', trade: 'Trade world' } as const;
 export const GIVES = { food: 'food', ore: 'ore', fuel: 'fuel', trade: 'credits' } as const;
@@ -35,37 +36,19 @@ export function siegeText(q: Siege, defending: boolean): string {
 }
 export const fortName = (y: Sys) => (y.bastion ? FORT[y.bastion].name : 'No walls');
 
-/** What a building does now, and what the next stage adds. */
-function buildText(y: Sys, k: Build): string {
-  const lvl = levelOf(y, k), max = maxOf(y, k);
-  if (k !== 'fort') return BUILD[k].text;
-  const now = lvl ? FORT[lvl].text : '';
-  return lvl >= max ? `${now}${max < FORT_MAX ? ' Higher walls need a natural stronghold.' : ''}` : `Next, ${FORT[lvl + 1].name}: ${FORT[lvl + 1].text}`;
-}
-/** One slot with a building in it. */
-function slotRow(s: State, y: Sys, k: Build): string {
-  const lvl = levelOf(y, k), max = maxOf(y, k), c = buildCost(y, k), no = buildBlock(s, me(s), y, k), job = y.job?.kind === k ? y.job : null;
-  return `<div class="slot"><div class="row between"><b>${k === 'fort' && lvl ? FORT[lvl].name : BUILD[k].name}${max > 1 ? ` <span class="dim">${lvl}/${max}</span>` : ''}</b>${job ? `<small class="warn">${Math.ceil(job.left)} days</small>` : lvl >= max ? '' : btn(`${c.alloy} al ${c.credits} cr`, 'develop', y.id, { b: k, off: no, cls: 'mini', tip: `Improve it, ${c.days} days` })}${lvl && !job && y.owner === s.player ? btn('Clear', 'raze', y.id, { b: k, cls: 'mini', tip: 'Tear it down to free the slot. Nothing comes back.' }) : ''}</div><small>${buildText(y, k)}</small>${job ? meter(job.total - job.left, job.total, 'mid') : ''}</div>`;
-}
-/** What could go into an empty slot, to choose from. */
-function slotDialog(s: State, y: Sys): string {
-  const list = BUILDS.filter(k => !levelOf(y, k) && y.job?.kind !== k);
-  return `<h2>What goes here?</h2><p>${esc(y.name)} has ${sites(s, y)} slots, ${sites(s, y) - used(y)} still free. A building keeps its slot for good and is improved where it stands. Clearing it later gives nothing back.</p><div class="list tall">${list.map(k => { const c = buildCost(y, k), no = buildBlock(s, me(s), y, k); return `<div class="buy" style="align-items:flex-start"><div><b>${BUILD[k].name}</b>${maxOf(y, k) > 1 ? ` <span class="dim">up to ${maxOf(y, k)} stages</span>` : ''}<small>${k === 'fort' ? `First a ${FORT[1].name.toLowerCase()}, then a gate that closes the lanes${y.hold ? ', and here all the way up to a Great Wall' : ''}.` : BUILD[k].text}</small></div>${btn(`${c.alloy} al ${c.credits} cr`, 'slotPick', y.id, { b: k, off: no, tip: `${c.days} days` })}</div>`; }).join('')}</div><div class="row end">${btn('Not now', 'close')}</div>`;
-}
-
 export function planetLeft(s: State): string {
-  const y = s.systems[G.sys], v = serves(s, y.owner, s.player) ? s.realms[y.owner] : null, mine = y.owner === s.player || !!v, lord = s.chars[y.lord], l = lord && !v && me(s).lords[lord.id];
+  const y = s.systems[G.sys], open = pickPanel(s, y);
+  if (open) return open;
+  const v = serves(s, y.owner, s.player) ? s.realms[y.owner] : null, mine = y.owner === s.player || !!v, lord = s.chars[y.lord], l = lord && !v && me(s).lords[lord.id];
   const next = y.plan ? nextStep(s, y, y.plan) : '';
   const mineAll = myWorlds(s);
   let h = `<div class="row between">${btn('Back to the map', 'screen', 'map', { tip: 'Escape' })}${y.owner === s.player && mineAll.length > 1 ? `<span class="row">${btn('&lsaquo;', 'nextWorld', y.id, { b: -1, cls: 'mini', tip: 'The world before this one' })}${btn('&rsaquo;', 'nextWorld', y.id, { b: 1, cls: 'mini', tip: 'The next world of yours' })}</span>` : ''}</div><h2 class="wrap">${y.name}</h2><small>${richText(y)}. ${near(s, y.id).length} lanes meet here.</small>
   <div class="kv wrap"><span>Held by</span><span>${y.owner ? realmDot(s.realms[y.owner]) : 'Nobody'}</span></div>${s.realms[y.owner]?.liege ? `<div class="kv wrap"><span>Vassal of</span><span>${realmDot(s.realms[s.realms[y.owner].liege])}</span></div>` : ''}`;
   if (!mine) return `${h}<p class="soft wrap">You can look, but only its owner builds here.</p>`;
-  const have = BUILDS.filter(k => levelOf(y, k) > 0 || y.job?.kind === k), room = sites(s, y);
   if (y.hold) h += `<div class="alert info" style="cursor:default"><b>Natural stronghold: ${y.hold}</b><br><small>${HOLDS[y.hold]} Walls here can go two stages higher than anywhere else, and hold a fifth more.</small></div>`;
-  h += `<h3${tip('Each building takes one slot for good, and is improved where it stands. Rich worlds have more slots, your home the most. No world can have everything, so decide what it is for.')}>Building slots <span class="dim">${Math.min(room, have.length)} of ${room}</span></h3>${have.map(k => slotRow(s, y, k)).join('')}${Array.from({ length: Math.max(0, room - have.length) }, () => `<div class="slot empty" data-act="slot" data-a="${y.id}">Empty slot<small>Click to choose a building</small></div>`).join('')}
-  <h3>What is this world for?</h3>${PLANS.map(k => `<div class="check ${y.plan === k ? 'on' : ''}" data-act="plan" data-a="${y.id}" data-b="${y.plan === k ? '' : k}"${tip(PLAN[k].text)}><i></i><div class="grow">${PLAN[k].name}</div></div>`).join('')}
-  <small>${v ? `${esc(ruler(s, v).name)} decides here${y.plan ? ', and builds this when there is alloy to spare' : `, and left alone ${STYLE[styleOf(ruler(s, v))].toLowerCase()}`}. You can ask for a plan while they are loyal, or pay for something yourself.` : !y.plan ? (selfBuilt(s, y) && !y.lord ? `Left alone it becomes ${{ fortress: 'a fortress', industry: 'an industry', hub: 'a hub' }[purpose(s, y)]} world. Choose one to decide yourself.` : 'Choose one and it builds itself up. Or fill the slots by hand.') : !next ? 'Everything the plan asks for is built.' : l ? `${esc(lord.name)} follows this out of ${lord.fem ? 'her' : 'his'} own purse.` : `Next: ${next === 'fort' ? FORT[y.bastion + 1].name : BUILD[next].name}, once you have ${buildCost(y, next).alloy + RESERVE} alloy. Fortress worlds go first.${selfBuilt(s, y) ? '' : ' Switched off for now.'}`}</small>
-  ${v ? '<small>What you build in the slots here, you pay for.</small>' : y.lord ? '' : selfRow(s, y)}`;
+  h += `<h3>What is this world for?</h3>${PLANS.map(k => `<div class="check ${y.plan === k ? 'on' : ''}" data-act="plan" data-a="${y.id}" data-b="${y.plan === k ? '' : k}"${tip(PLAN[k].text)}><i></i><div class="grow">${PLAN[k].name}</div></div>`).join('')}
+  <small>${v ? `${esc(ruler(s, v).name)} decides here${y.plan ? ', and builds this when there is alloy to spare' : `, and left alone ${STYLE[styleOf(ruler(s, v))].toLowerCase()}`}. You can ask for a plan while they are loyal, or pay for something yourself.` : !y.plan ? (selfBuilt(s, y) && !y.lord ? `Left alone it becomes ${{ fortress: 'a fortress', industry: 'an industry', hub: 'a hub' }[purpose(s, y)]} world. Choose one to decide yourself.` : 'Choose one and it builds itself up. Or click a slot below and build it by hand.') : !next ? 'Everything the plan asks for is built.' : l ? `${esc(lord.name)} follows this out of ${lord.fem ? 'her' : 'his'} own purse.` : `Next: ${nameOf(y, next, levelOf(y, next) + 1)}, once you have ${buildCost(y, next).alloy + RESERVE} alloy. Fortress worlds go first.${selfBuilt(s, y) ? '' : ' Switched off for now.'}`}</small>
+  ${v ? '<small>What you build here, you pay for.</small>' : y.lord ? '' : selfRow(s, y)}`;
   return h;
 }
 
@@ -73,16 +56,17 @@ export function planetLeft(s: State): string {
 export const myWorlds = (s: State): Sys[] => s.systems.filter(y => y.owner === s.player).sort((a, b) => Number(b.id === me(s).seat) - Number(a.id === me(s).seat) || Number(!!a.lord) - Number(!!b.lord) || a.name.localeCompare(b.name));
 /** What this world builds next, if it is left to itself. */
 function nextText(s: State, y: Sys): string {
-  if (y.job) return `Building: ${y.job.kind === 'fort' ? FORT[Math.min(FORT_MAX, y.bastion + 1)].name : BUILD[y.job.kind].name}, ${Math.ceil(y.job.left)} days`;
+  if (y.job) return `Building: ${nameOf(y, y.job.kind, levelOf(y, y.job.kind) + 1)}, ${Math.ceil(y.job.left)} days`;
+  if (y.queue) return `In line: ${nameOf(y, y.queue[0].kind, levelOf(y, y.queue[0].kind) + 1)}, waits for money`;
   const k = nextStep(s, y, purpose(s, y));
-  return k ? `Next: ${k === 'fort' ? FORT[y.bastion + 1].name : BUILD[k].name}, ${buildCost(y, k).alloy} alloy` : 'Built up as far as it goes';
+  return k ? `Next: ${nameOf(y, k, levelOf(y, k) + 1)}, ${buildCost(y, k).alloy} alloy` : 'Built up as far as it goes';
 }
 const selfRow = (s: State, y: Sys) => { const on = selfBuilt(s, y); return `<div class="check top ${on ? 'on' : ''}" data-act="selfBuild" data-a="${y.id}"${tip(`For this world only. It leaves ${RESERVE} alloy in the store. The switch for all of them at once is on the map, under Auto build.`)}><i></i><div class="grow">Build up this world by itself<small>${on ? nextText(s, y) : 'Only what you choose yourself.'}</small></div></div>`; };
 /** The list on the Station screen: every world, what it is, and its own switch. */
 export function worldRows(s: State): string {
   return `<p class="soft wrap">Each world has its own buildings and its own switch. Rooms, crews and haulers are at your home, ${esc(s.systems[me(s).seat].name)}.</p>${myWorlds(s).map(y => {
     const on = selfBuilt(s, y), lord = s.chars[y.lord], what = PLAN[purpose(s, y)].name.replace(' world', '');
-    return `<div class="item lines" data-act="enter" data-a="${y.id}"><div class="grow"><b>${esc(y.name)}</b><small>${y.id === me(s).seat ? 'Home. ' : ''}${richText(y)} · ${used(y)}/${sites(s, y)} slots${lord ? ` · ${esc(lord.name)} governs` : on ? ` · ${what}. ${nextText(s, y)}` : ''}</small></div>${lord || y.occ ? '' : btn(on ? 'Auto' : 'By hand', 'selfBuild', y.id, { cls: `mini ${on ? 'on' : ''}`, tip: on ? 'It builds itself up. Click to do it by hand.' : 'Click to let it build itself up.' })}</div>`;
+    return `<div class="item lines" data-act="enter" data-a="${y.id}"><div class="grow"><b>${esc(y.name)}</b><small>${y.id === me(s).seat ? 'Home. ' : ''}${richText(y)} · ${used(y)}/${sites(s, y)} slots${lord ? ` · ${esc(lord.name)} governs` : on ? ` · ${what}. ${nextText(s, y)}` : ''}</small>${strip(s, y)}</div>${lord || y.occ ? '' : btn(on ? 'Auto' : 'By hand', 'selfBuild', y.id, { cls: `mini ${on ? 'on' : ''}`, tip: on ? 'It builds itself up. Click to do it by hand.' : 'Click to let it build itself up.' })}</div>`;
   }).join('')}`;
 }
 
@@ -171,13 +155,8 @@ const settled = (id: number) => {
 const mineAt = (a: string) => { const y = G.s.systems[Number(a)]; return y && y.owner === G.s.player && !y.occ && me(G.s).seat !== y.id ? y : null; };
 Object.assign(acts, {
   enter: (a: string) => { const y = G.s.systems[Number(a)]; if (!y) return; close(); G.sys = y.id; G.fleet = 0; G.screen = 'planet'; },
-  develop: (a: string, b: string) => { const no = develop(G.s, Number(a), b as Build), y = G.s.systems[Number(a)]; if (no) toast(no, 'no'); else toast(`${b === 'fort' ? FORT[y.bastion + 1].name : BUILD[b as Build].name} started at ${y.name}, ${y.job!.total} days.`); },
   selfBuild: (a: string) => { const y = G.s.systems[Number(a)]; if (y?.owner !== G.s.player || y.lord) return; y.auto = !selfBuilt(G.s, y); toast(y.auto ? `${y.name} builds itself up.` : `${y.name} waits for your orders.`); },
   nextWorld: (a: string, b: string) => { const l = myWorlds(G.s), i = l.findIndex(y => y.id === Number(a)); if (i >= 0) acts.enter(String(l[(i + Number(b) + l.length) % l.length].id), ''); },
-  slot: (a: string) => { const y = G.s.systems[Number(a)]; if (!y) return; if (y.job) toast(`Busy with the ${BUILD[y.job.kind].name.toLowerCase()} for ${Math.ceil(y.job.left)} more days.`, 'no'); else open(() => slotDialog(G.s, y)); },
-  slotPick: (a: string, b: string) => { close(); acts.develop(a, b); },
-  raze: (a: string, b: string) => { const y = G.s.systems[Number(a)], k = b as Build; if (y?.owner === G.s.player) open(() => `<h2>Clear the ${(k === 'fort' ? FORT[y.bastion].name : BUILD[k].name).toLowerCase()}?</h2><p>The slot on ${esc(y.name)} becomes free again. Nothing you paid comes back${k === 'fort' ? ', and the garrison goes home' : ''}.</p><div class="row end">${btn('Keep it', 'close')}${btn('Clear it', 'razeYes', a, { b, cls: 'danger' })}</div>`, 'small'); },
-  razeYes: (a: string, b: string) => { const y = G.s.systems[Number(a)]; if (y?.owner === G.s.player && !y.occ && !y.siege) raze(y, b as Build); close(); },
   asWhat: (a: string) => { as = a as typeof as; },
   cede: (a: string, b: string) => { const y = mineAt(a), v = G.s.realms[Number(b)]; if (y && v?.liege === G.s.player) { cede(G.s, y.id, v); close(); toast(`${y.name} now belongs to ${v.name}.`); } },
   cedeList: (a: string) => {
