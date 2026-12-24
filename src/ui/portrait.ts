@@ -45,7 +45,7 @@ function draw(l: Look): string {
   out.push(`<rect width="100" height="100" fill="${mix(l.color, '#1b1a18', 0.78)}"/>`);
   out.push(`<circle cx="50" cy="46" r="40" fill="${mix(l.color, '#1b1a18', 0.62)}" opacity=".55"/>`);
 
-  const style = Math.floor(g[8] * 5), long = l.fem && !baby;
+  const style = Math.min(4, Math.floor(g[8] * 5)), long = l.fem && !baby;
   // Hair behind the head.
   if (long && style !== 1) {
     const len = [84, 0, 74, 92, 66][style];

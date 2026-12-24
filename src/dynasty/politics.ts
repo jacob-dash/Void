@@ -5,9 +5,11 @@ import {
   YEAR, adult, age, alive, allied, chance, clamp, direct, enemiesOf, fleetPower, fullName, COVER, POSTS, grip, has, held, hostile, log, near, nearest, neighbours, points, queueEvent, realmList, realmPower, rnd, ruler, seatOf, seated, shipCount, supplyFrac, towering, WING_COST, WING_SIZE, warBetween, warsOf, wingCount,
   type Char, type Fleet, type Goal, type Realm, type State, type War,
 } from './core.ts';
-import { BASTION, CLAIM, DEPOT, HAULER, WORKS, depotFor, haulersNeeded, jumps, orderFleet, queueWing, trade, wingPrice } from './economy.ts';
+import { CLAIM, HAULER, depotFor, haulersNeeded, jumps, orderFleet, queueWing, trade, wingPrice } from './economy.ts';
+import { FORT_MAX, buildCost, gate, reach, shields, siegeNeed, startBuild, wall } from './worlds.ts';
+import { unbind } from './houses.ts';
 import { POST_IDS, freeSeats, halve, seat } from './actions.ts';
-import { exposed, fronts, guardTick, strengthMap } from './fronts.ts';
+import { border, exposed, fronts, guardTick, strengthMap } from './fronts.ts';
 import { bestCommander, bestFor, buildWings, makeFleet, openSector, wantedClass } from './gen.ts';
 import {
   TIE, children, court, family, heirs, inLaw, inherit, loyalty, makeChar, newMinorDyn, opinion, remember, setDeathHooks, sum,
@@ -43,17 +45,20 @@ function build(s: State, r: Realm): void {
     if (r.alloy < cost.alloy + 10 || r.credits < cost.credits + 15 || queueWing(s, r, c)) break;
     pts += WING_COST[c];
   }
-  if (r.alloy > 85 && r.credits > WORKS.credits + 30) {
-    const y = mine.filter(q => q.works < WORKS.max && !q.occ).sort((a, b) => a.works - b.works || b.rich - a.rich)[0];
-    if (y) { y.works++; r.alloy -= WORKS.alloy; r.credits -= WORKS.credits; }
+  if (r.alloy > 85 && r.credits > 60) {
+    const y = mine.filter(q => q.works < 3 && !q.occ && !q.job).sort((a, b) => a.works - b.works || b.rich - a.rich)[0];
+    if (y && r.alloy > buildCost(y, 'works').alloy + 45) startBuild(s, r, y, 'works');
   }
   if (r.alloy > 110) {
     const edge = mine.filter(y => y.id !== r.seat && near(s, y.id).some(n => s.systems[n].owner > 0 && s.systems[n].owner !== r.id));
     const y = edge.find(q => q.depot < 0);
-    if (y && !mine.some(q => q.depot >= 0 && jumps(s, q.id, y.id) < 2)) { y.depot = 0; r.alloy -= DEPOT.alloy; r.credits -= DEPOT.credits; }
-    else if (ruler(s, r).motive === 'safety' || r.alloy > 200) {
-      const b = (edge.length ? edge : mine).find(q => q.bastion < BASTION.max);
-      if (b) { b.bastion++; r.alloy -= BASTION.alloy; r.credits -= BASTION.credits; }
+    if (y && !y.job && !mine.some(q => q.depot >= 0 && jumps(s, q.id, y.id) < 3)) startBuild(s, r, y, 'base');
+    else {
+      // Walls go where they shut the most land off. The careful build high, the bold hardly at all.
+      const m = ruler(s, r).motive, top = m === 'safety' ? FORT_MAX : m === 'glory' || m === 'vengeance' ? 2 : 4;
+      const worth = (q: { id: number; bastion: number }) => shields(s, r.id, q.id).length * 2 + q.bastion;
+      const b = (edge.length ? edge : mine).filter(q => q.bastion < top && !q.job && !q.occ).sort((p, q) => worth(q) - worth(p))[0];
+      if (b && r.alloy > buildCost(b, 'fort').alloy + (m === 'safety' ? 60 : 120)) startBuild(s, r, b, 'fort');
     }
   }
 }
@@ -192,7 +197,9 @@ export function installHooks(): void {
     for (const p of s.pacts.slice()) {
       if (!p.includes(r.id)) continue;
       const o = s.realms[p[0] === r.id ? p[1] : p[0]];
-      if (opinion(s, ruler(s, o), next) < 25) {
+      const sworn = o.liege === r.id ? o : r.liege === o.id ? r : null;
+      if (opinion(s, ruler(s, o), next) < (sworn ? -20 : 25)) {
+        if (sworn) unbind(s, sworn);
         s.pacts = s.pacts.filter(x => x !== p);
         if (o.id === s.player || r.id === s.player) log(s, 'world', `The pact between ${r.name} and ${o.name} dies with ${dead.name}.`, true);
       }
@@ -236,6 +243,8 @@ export function warWish(s: State, r: Realm, n: Realm): number {
   // They count what they can see on this border, and only a little of what is far away.
   const gap = exposed(s, n.id, r.id);
   let side = realmPower(s, n.id) * (1 - 0.6 * gap);
+  // And the walls they would have to break first.
+  side += wall(s, border(s, n.id, r.id)) * 0.8;
   for (const o of realmList(s)) if (o.id !== n.id && allied(s, o.id, n.id)) side += realmPower(s, o.id) * 0.5;
   const ratio = realmPower(s, r.id) / Math.max(200, side);
   let w = clamp((ratio - 1) * 2, -4, 2.2) - opinion(s, a, b) / 24;
@@ -273,9 +282,16 @@ function foreign(s: State, r: Realm): void {
   for (const p of s.pacts.slice()) {
     if (p[0] !== r.id && p[1] !== r.id) continue;
     const o = s.realms[p[0] === r.id ? p[1] : p[0]];
+    if (r.liege === o.id || o.liege === r.id) continue;
     if ((o.id === s.player && !s.autopilot) || pactReason(s, r, o) || !chance(s, 0.03)) continue;
     s.pacts = s.pacts.filter(x => x !== p);
     log(s, 'world', `${r.name} and ${o.name} let their pact lapse.`);
+  }
+  if (r.liege) {
+    // A client house stays while it is treated decently.
+    const top = s.realms[r.liege];
+    if (!top?.alive || !allied(s, r.id, r.liege)) unbind(s, r);
+    else if (opinion(s, boss, ruler(s, top)) < -20 && chance(s, 0.1)) { unbind(s, r); log(s, 'world', `${r.name} no longer answers to ${top.name}.`, top.id === s.player); }
   }
   const near2 = neighbours(s, r.id).map(id => s.realms[id]).filter(n => n?.alive);
   // Friends: a common threat or real liking.
@@ -452,24 +468,26 @@ function stand(s: State, r: Realm, free: Set<Fleet>, send: (f: Fleet, to: number
 function campaign(s: State, r: Realm, foes: number[], free: Set<Fleet>, m: ReturnType<typeof strengthMap>, send: (f: Fleet, to: number) => void): void {
   const wars = warsOf(s, r.id);
   const goals = new Set(wars.map(w => (w.goal.kind === 'claim' ? w.goal.sys : -1)));
-  const list: { id: number; there: number; around: number; v: number; ours: boolean }[] = [];
+  const list: { id: number; there: number; around: number; v: number; ours: boolean; need: number }[] = [];
+  // The world we came for may lie behind a wall. Then the wall is what we came for.
+  const lead0 = [...free].sort((a, b) => points(b.ships) - points(a.ships))[0], out = reach(s, lead0), barred = [...goals].some(g => g >= 0 && !out.has(g));
   for (const y of s.systems) {
-    const there = m.at.get(y.id) ?? 0;
+    const need = foes.includes(y.owner) ? siegeNeed(y) : 0, there = (m.at.get(y.id) ?? 0) + need;
     const ours = y.owner === r.id && (y.occ > 0 || y.siege > 0 || there > 0);
     const target = foes.includes(y.owner) && y.occ !== r.id && !(y.occ && !hostile(s, y.occ, r.id));
     if (!ours && !target && !(there && y.owner !== 0 && foes.length)) continue;
     const line = Math.min(8, jumps(s, r.seat, y.id));
     if (line >= 8 && !ours && jumps(s, r.seat, y.id) > 14) continue;
-    let v = (ours ? 9 : 4) + (goals.has(y.id) ? 6 : 0) + (y.id === r.seat && there ? 12 : 0) + y.rich - line * 0.6 - y.bastion * 1.2;
+    let v = (ours ? 9 : 4) + (goals.has(y.id) ? 6 : 0) + (y.id === r.seat && there ? 12 : 0) + y.rich - line * 0.6 - need / 500 + (need && gate(y) ? (barred ? 7 : 2) : 0);
     if (foes.includes(y.owner) && s.realms[y.owner].seat === y.id) v -= 3;
-    list.push({ id: y.id, there, around: m.near(y.id), v, ours });
+    list.push({ id: y.id, there, around: m.near(y.id) + need, v, ours, need });
   }
   const taken = new Set<number>();
   for (const f of [...free].sort((a, b) => points(b.ships) - points(a.ships))) {
-    const p = fleetPower(s, f);
+    const p = fleetPower(s, f), can = reach(s, f);
     let best = -1, bv = -2;
     for (const t of list) {
-      if (taken.has(t.id) || t.around > p * (t.ours ? 1 : 0.85)) continue;
+      if (taken.has(t.id) || !can.has(t.id) || t.around > p * (t.ours ? 1 : 0.85)) continue;
       const v = t.v - jumps(s, f.path[0] ?? f.sys, t.id) * 1.6 + (f.sys === t.id && s.systems[t.id].siege > 0 ? 6 : 0) + (t.there ? 2 : 0);
       if (v > bv) { bv = v; best = t.id; }
     }
@@ -479,12 +497,16 @@ function campaign(s: State, r: Realm, foes: number[], free: Set<Fleet>, m: Retur
   // The rest act as one, coming from different sides.
   const pool = [...free], total = pool.reduce((n, f) => n + fleetPower(s, f), 0) * (pool.length > 1 ? 1.08 : 1);
   const lead = pool.sort((a, b) => points(b.ships) - points(a.ships))[0];
-  const goal = list.filter(t => t.around <= total * (t.ours ? 1.1 : 0.95)).sort((a, b) => b.v - jumps(s, lead.sys, b.id) * 1.8 - (a.v - jumps(s, lead.sys, a.id) * 1.8))[0];
+  const open = reach(s, lead);
+  const goal = list.filter(t => open.has(t.id) && t.around <= total * (t.ours ? 1.1 : 0.95)).sort((a, b) => b.v - jumps(s, lead.sys, b.id) * 1.8 - (a.v - jumps(s, lead.sys, a.id) * 1.8))[0];
   if (!goal) { for (const f of pool) send(f, s.systems[r.seat].occ ? base(s, r, f) : r.seat); return; }
-  const spots = near(s, goal.id).filter(q => !m.at.get(q)), used = new Set<number>();
-  if (!spots.length || pool.length === 1) { for (const f of pool) send(f, goal.id); return; }
+  const spots = near(s, goal.id).filter(q => !m.at.get(q) && open.has(q) && !(foes.includes(s.systems[q].owner) && gate(s.systems[q]))), used = new Set<number>();
+  // Guns against walls: only ships that are there count, so everyone goes in and stays.
+  const dug = goal.need > 0 && s.systems[goal.id].siege > 0 && pool.some(f => f.sys === goal.id && !f.path.length);
+  if (!spots.length || pool.length === 1 || dug) { for (const f of pool) send(f, goal.id); return; }
   let ready2 = 0;
   for (const f of pool) if (!f.path.length && (f.sys === goal.id || spots.includes(f.sys))) ready2 += fleetPower(s, f);
+  if (goal.need > 0 && ready2 >= Math.min(total * 0.8, goal.around * 1.35)) { for (const f of pool) send(f, goal.id); return; }
   if (ready2 >= Math.min(total * 0.8, goal.around * 1.35)) { const f = pool.find(x => !x.path.length && spots.includes(x.sys)) ?? lead; send(f, goal.id); for (const o of pool) if (o !== f && !(spots.includes(o.sys) && !o.path.length)) send(o, goal.id); return; }
   for (const f of pool) {
     const q = spots.slice().sort((a, b) => jumps(s, f.sys, a) + (used.has(a) ? 2 : 0) - jumps(s, f.sys, b) - (used.has(b) ? 2 : 0))[0];
@@ -513,7 +535,7 @@ function raiders(s: State): void {
   if (!chance(s, Math.min(0.5, s.systems.length / 400))) return;
   const hit = s.systems.filter(y => {
     const r = s.realms[y.owner];
-    if (!r?.alive || r.reaver || y.id === r.seat || y.occ || (r.id === s.player && !s.autopilot && (s.day < 78 * YEAR || (s.told.raid ?? 0) > s.day))) return false;
+    if (!r?.alive || r.reaver || y.id === r.seat || y.occ || y.garr > 300 || (r.id === s.player && !s.autopilot && (s.day < 78 * YEAR || (s.told.raid ?? 0) > s.day))) return false;
     return !s.fleets.some(f => !f.rout && !s.realms[f.realm].reaver && (f.realm === r.id || allied(s, f.realm, r.id)) && jumps(s, f.sys, y.id) <= COVER);
   });
   if (!hit.length) return;
@@ -607,7 +629,7 @@ function league(s: State): void {
 
 function smallHouses(s: State): void {
   for (const r of realmList(s)) {
-    if (r.id === s.player || held(s, r.id).length > 2 || warsOf(s, r.id).length || s.day - r.born < 4 * YEAR) continue;
+    if (r.id === s.player || r.liege || held(s, r.id).length > 2 || warsOf(s, r.id).length || s.day - r.born < 4 * YEAR) continue;
     if (realmList(s).length <= Math.max(4, s.houses * 0.55)) return;
     const boss = ruler(s, r), mine = realmPower(s, r.id);
     const big = neighbours(s, r.id).map(id => s.realms[id]).filter(n => realmPower(s, n.id) > 2.6 * mine && opinion(s, boss, ruler(s, n)) > -25)

@@ -18,7 +18,7 @@ There is no research anywhere in the game. Nobody is ever "ahead in tech".
 | Scale | What you do | Takes |
 |---|---|---|
 | Moment | Answer a person: a captive, a suitor, a lord with a grievance | seconds |
-| Season | Build a module or a wing, move a fleet, place a depot, settle a quarrel | about a minute |
+| Season | Build a module or a wing, move a fleet, raise a wall, settle a quarrel | about a minute |
 | War | Pick a goal, stock the front, fight one to four battles, sit at the peace table | 5 to 10 minutes |
 | Generation | Raise, marry and place your children, then become one of them | about 20 minutes |
 
@@ -72,6 +72,34 @@ Measured with bots, not people: over 60 years a realm that keeps one stack holds
 the same realm with several fleets. If the main fleet dies mid-war, four years later the one-stack realm is at 83% of its
 strength and the other is back to 100% (`scripts/lostfleet.ts`, 40 galaxies). No realm was destroyed in either case.
 
+## Worlds and walls
+
+Right click a world to open it. Everything built there is visible, and there is only so much room (home 12 places, other
+worlds 7 to 9), so a world becomes *something*: a fortress, an industry world or a hub. Pick one and it builds itself when
+there is alloy to spare, or build by hand. Lords build too, from their own purse and to their own taste.
+
+- **Regions.** The map is made of regions of about eight systems with few lanes between them, and houses settle region by
+  region. The crossings between them are chokepoints. The map marks the ones where a gate would put several of your worlds
+  out of a neighbour's easy reach.
+- **A fortress has six stages**, each with something new: garrison, gate (closes the lanes: enemies must stop there), gun
+  line (covers retreats within two jumps), minefields (8% of every arriving fleet), citadel, Great Wall.
+- **A siege is a price.** Nothing falls while its garrison stands. Garrison and besiegers grind each other down every day, the
+  losses count in the war score, and you see the forecast before anyone commits. A full wall holds 4500 strength and takes
+  about twice that to break. When it does fall it loses a stage.
+- **A wall is not a fleet.** It holds one road, cannot attack, and is judged that way by your neighbours.
+
+Measured with bots (`scripts/walls.ts`, 22 galaxies, year ten, 80% of the fleet gone, a neighbour attacks): the crossing fell
+in 50% of the wars without a wall, 9% with a gate, never with stage four or six. The other houses mostly judge
+a high wall right and stay away from it early on; long sieges come later, when fleets have grown.
+
+## Installing houses
+
+- On any world you run: a new family raised from nothing, your own relatives, officers, lords you already have, prisoners
+  who will turn, or relatives of other rulers. You see who builds what before you choose.
+- **Free house:** a loyal lord leaves with their worlds and rules as your client. Tribute, and ships in every war of yours.
+- **At the peace table:** put your own candidate in the beaten ruler's chair.
+- A client who comes to dislike you walks away. Taking someone from your own family founds a branch that inherits separately.
+
 ## Economy and logistics without tech
 
 - Three raw goods, **food, ore and fuel**, plus credits from trade worlds. Your station smelts ore into **alloy**,
@@ -79,9 +107,12 @@ strength and the other is back to 100% (`scripts/lostfleet.ts`, 40 galaxies). No
 - Freight is physical. A hauler flies out, loads, and flies home along the lanes. You can see it, and an enemy
   fleet sitting on the lane can take it.
 - **Fleets eat supply** (food and fuel), and more of it away from home. Supply travels by the same haulers.
-  An unsupplied fleet fights at about half strength and then starts losing ships.
-- **Depots** are the answer to distance: fill one before a war and fleets next door draw straight from it.
-- Growth is always something you build now: more haulers, docks, works, a depot, better quarters. Bigger never
+  On your own ground it eats straight from your stores, with no hauler and no order. An unsupplied fleet fights at about half strength and then starts losing ships.
+- **Naval bases** are the answer to distance: fleets within two jumps draw straight from one, and new wings can gather there.
+- **Ports** make haulers fly twice as fast within two jumps, add berths and earn credits for every lane that meets there.
+- Haulers are bought automatically when they are needed (Station, Ships turns that off). What stays yours to decide is where
+  things are, not who carries them.
+- Growth is always something you build now: more haulers, docks, works, a base, better quarters. Bigger never
   means "unlocked"; it means "you can feed it".
 
 ## What replaces snowballing
@@ -100,7 +131,7 @@ strength and the other is back to 100% (`scripts/lostfleet.ts`, 40 galaxies). No
 
 There is **no cooldown on conquest anywhere**. You may declare war the day after a peace.
 
-- **What stops you is present and solvable**: empty depots, tired crews, an angry lord, a League. Each has
+- **What stops you is present and solvable**: empty bases, tired crews, an angry lord, a League. Each has
   something you can do about it right now.
 - **Peace is priced by the war you won.** The table lets you take several systems at once if you earned them.
 - **Peace is held by people, not a timer.** You can take a ward (hostage) or seal it with a marriage. While you
@@ -156,6 +187,7 @@ the map shows houses and not systems.
 6. **All acceptance rules are visible and certain.** Crusader Kings hides more. Certain is less dramatic but never
    feels cheap.
 7. **No aliens, faith or culture yet.** Human houses only.
-8. **Rebels want independence**, never your throne.
-9. **Crossfire stops at two extra directions (+20%)**, so splitting is worth it but five tiny fleets are not a trick.
-10. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.
+8. **Clients do not count towards your size** when the others weigh a League. It makes handing out thrones a real way to grow.
+9. **Rebels want independence**, never your throne.
+10. **Crossfire stops at two extra directions (+20%)**, so splitting is worth it but five tiny fleets are not a trick.
+11. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.

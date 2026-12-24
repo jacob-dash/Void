@@ -39,8 +39,8 @@ function lords(s: State): string {
   const plot = (x: Row) => x.l.plot > 45 || x.v < 0;
   return `<div class="row between"><h2 style="font-size:16px">Lords sworn to you</h2><small${tip('Systems you run yourself, out of what you can manage. The rest need a lord.')}>You rule <b class="${d > g ? 'bad' : ''}">${d} of ${g}</b> yourself</small></div>
   ${group('Plotting', 'Unhappy enough to leave. The bar fills until they act.', plot)}${group('Wavering', 'They serve, but a friend could talk them round.', x => !plot(x) && x.v < 35)}${group('Loyal', 'Happy to stay, whoever asks.', x => !plot(x) && x.v >= 35)}
-  ${list.length ? '' : '<small>Nobody yet. Grant a system and its holder joins your court.</small>'}
-  ${free.length ? `<div class="row wrap"><small>Grant land:</small>${free.map(y => btn(y.name, 'grantTo', y.id, { cls: 'mini' })).join('')}</div>` : ''}`;
+  ${list.length ? '' : '<small>Nobody yet. Install a house on a world and it joins your court.</small>'}
+  ${free.length ? `<div class="row wrap"><small>Install a house on:</small>${free.map(y => btn(y.name, 'grantTo', y.id, { cls: 'mini' })).join('')}</div>` : ''}`;
 }
 function tree(s: State): string {
   const r = me(s), boss = ruler(s, r);

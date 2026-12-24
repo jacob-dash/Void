@@ -24,7 +24,8 @@ it you can still leave battles to your commander. The game saves itself in the b
 | M, H | The whole galaxy, home |
 | G | Put the selected fleet on guard where it is, or stand it down |
 | Left click | Select. Drag pans, the wheel zooms |
-| Right click | Send the selected fleet there |
+| Right click | With no fleet selected: open that world and build it up. With one selected: send it there |
+| Double click, Enter | Open the world, whatever is selected |
 | Escape | Close, or drop what you are placing |
 
 In battle: drag to select, right click to move or attack, right drag to draw a line, J jump, H hold, Q halt, Ctrl+1-9 groups,
@@ -34,10 +35,12 @@ F1 for the list.
 
 - `src/dynasty/` the strategy game. The state is one plain JSON object, there is no DOM, and it runs headless in Node.
   `sim.ts` is one day; `politics.ts` is what the other houses want; `events.ts` is every decision put to the player;
-  `fronts.ts` is borders, deterrence and fleets on guard; `migrate.ts` brings old saves up to date.
+  `fronts.ts` is borders, deterrence and fleets on guard; `worlds.ts` is building,
+  fortress worlds and sieges; `houses.ts` is installing houses and client houses; `migrate.ts` brings old saves up to date.
 - `src/battle/` the battle: `sim/` (fixed step, headless), `render/` (WebGL2), `ui/`. Adapted from Voidline Armada.
   `setup.ts` turns a clash on the map into a battle; `finishBattle` in `dynasty/war.ts` takes the survivors back.
-- `src/ui/` the screens. `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use. Panels are HTML strings with `data-act` buttons; the maps are canvases.
+- `src/ui/` the screens. `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use. `planet.ts` and `worldview.ts` are the screen of one world.
+  Panels are HTML strings with `data-act` buttons; the maps are canvases.
 
 Ship sizes and prices exist in both layers (`dynasty/core.ts` and `battle/sim/defs.ts`). A test fails if they differ.
 
@@ -48,6 +51,7 @@ npm test                              rules, plus a random player pressing butto
 npm run longrun -- 20 150 conqueror   does it snowball or stall? (bots: ai, conqueror, turtle, stack, stackwar)
 npm run longrun -- 6 80 ai 0 vast      the same on another galaxy size (small, large, vast, huge)
 node --experimental-strip-types scripts/lostfleet.ts   losing the main fleet mid-war: one stack against several fleets
+node --experimental-strip-types scripts/walls.ts 30    the same war with and without a fortress in the way
 node --experimental-strip-types scripts/calibrate.ts   does the quick battle result match real battles?
 npm run build                         typecheck and bundle
 ```

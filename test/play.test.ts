@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, wingCount, type State } from '../src/dynasty/core.ts';
 import * as A from '../src/dynasty/actions.ts';
+import * as H from '../src/dynasty/houses.ts';
+import { PLANS } from '../src/dynasty/worlds.ts';
 import { problems } from '../src/dynasty/check.ts';
 import { orderFleet, queueWing } from '../src/dynasty/economy.ts';
 import { choose, holdCourt, viewEvent } from '../src/dynasty/events.ts';
@@ -19,13 +21,13 @@ function act(s: State, q: { rng: number }): void {
   const r = me(s), others = realmList(s).filter(x => x.id !== r.id), o = pick(q, others);
   if (!o) return;
   const fleets = s.fleets.filter(f => f.realm === r.id), f = fleets.length ? pick(q, fleets) : null, lands = held(s, r.id), y = pick(q, lands);
-  switch (int(q, 0, 24)) {
+  switch (int(q, 0, 27)) {
     case 0: case 1: case 2: case 3: { const k = pick(q, Object.keys(MODS).filter(x => x !== 'hall')); A.buyModule(s, k, int(q, 0, GRID_W - 1), int(q, 0, GRID_H - 1)); break; }
     case 4: queueWing(s, r, int(q, 1, CLS_NAME.length - 1)); break;
     case 5: A.buyHauler(s); break;
-    case 6: A.buyWorks(s, y.id); break;
-    case 7: if (y.id !== r.seat) A.buyDepot(s, y.id); break;
-    case 8: A.buyBastion(s, y.id); break;
+    case 6: A.develop(s, y.id, 'works'); if (chance(q, 0.3)) y.plan = pick(q, ['', ...PLANS]); break;
+    case 7: A.develop(s, y.id, pick(q, ['base', 'port'])); if (y.depot >= 0) r.rally = y.id; break;
+    case 8: A.develop(s, y.id, 'fort'); break;
     case 9: case 10: if (f) orderFleet(s, f, int(q, 0, s.systems.length - 1)); break;
     case 11: if (f && wingCount(f) > 1) A.split(s, f, f.wings.map(n => int(q, 0, n))); break;
     case 12: if (f) { const g = fleets.find(x => x !== f && x.sys === f.sys && !x.path.length && !f.path.length && !x.levy && !f.levy); if (g) joinFleets(s, f, g); } break;
@@ -37,10 +39,13 @@ function act(s: State, q: { rng: number }): void {
     case 18: A.gift(s, o); break;
     case 19: if (A.fealtyOffer(s, o).ok) A.acceptFealty(s, o); break;
     case 20: { const c = family(s, r.dyn).filter(x => x.realm === r.id && single(s, x)); if (c.length) { const m = pick(q, c), t = A.matches(s, m).filter(x => A.matchOffer(s, m, x).ok); if (t.length) A.wed(s, m, pick(q, t)); } break; }
-    case 21: { const w = s.wars.find(x => (sideOf(x, r.id) === 1 ? x.att[0] : x.def[0]) === r.id); if (w) { const foe = sideOf(w, r.id) === 1 ? w.def[0] : w.att[0], t = pickTerms(s, w, r.id, foe) ?? noTerms(); if (sum(peaceReasons(s, w, r.id, foe, t)) >= 0) makePeace(s, w, r.id, foe, t); } break; }
+    case 21: { const w = s.wars.find(x => (sideOf(x, r.id) === 1 ? x.att[0] : x.def[0]) === r.id); if (w) { const foe = sideOf(w, r.id) === 1 ? w.def[0] : w.att[0], t = pickTerms(s, w, r.id, foe) ?? noTerms(), k = H.pretenders(s, s.realms[foe]); if (k.length && !t.kneel && chance(q, 0.6)) { const u = { ...noTerms(), install: pick(q, k).id }; if (sum(peaceReasons(s, w, r.id, foe, u)) >= 0) Object.assign(t, u); } if (sum(peaceReasons(s, w, r.id, foe, t)) >= 0) makePeace(s, w, r.id, foe, t); } break; }
     case 22: { const c = Object.values(s.chars).find(x => !x.died && x.realm === r.id && x.id !== ruler(s, r).id && !x.heldBy && s.day - x.born > 1920); if (c) A.seat(s, r, pick(q, A.POST_IDS), chance(q, 0.2) ? 0 : c.id); break; }
     case 23: if (f) f.post = chance(q, 0.2) ? -1 : f.sys; break;
     case 24: holdCourt(s); break;
+    case 25: if (y.id !== r.seat && !y.occ) { const h = pick(q, H.hopefuls(s)); H.installNew(s, y.id, h.style, h.seed); } break;
+    case 26: if (y.id !== r.seat && !y.occ) { const c = H.invitees(s).filter(x => H.inviteOffer(s, x).ok); if (c.length) H.installInvited(s, y.id, pick(q, c)); } break;
+    case 27: { const l = Object.keys(r.lords).map(Number).filter(id => !H.freeBlock(s, id)); if (l.length && chance(q, 0.3)) H.setFree(s, pick(q, l)); break; }
   }
 }
 for (const seed of [3, 14, 159, 2653]) test(`random play stays sound, seed ${seed}`, () => {

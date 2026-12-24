@@ -1,8 +1,21 @@
 // Brings saves from the first version up to date. The old galaxy stays its old size.
+import { garrCap } from './worlds.ts';
 import { points, type Char, type Post, type State } from './core.ts';
 
 export function migrate(s: State): State {
-  if (s.v >= 2) return s;
+  if (s.v < 2) first(s);
+  if (s.v < 3) worlds(s);
+  return s;
+}
+/** Version 3: worlds that can be built up, garrisons, client houses. */
+function worlds(s: State): void {
+  for (const y of s.systems) { y.port = 0; y.job = null; y.plan = ''; y.garr = garrCap(y); }
+  for (const r of Object.values(s.realms)) { r.liege = 0; r.rally = -1; r.autoHaul = true; }
+  for (const f of s.fleets) { f.came = -1; f.fort = false; }
+  s.v = 3;
+}
+/** Version 2: council seats, borders, tired crews. */
+function first(s: State): void {
   const seats: Post[] = ['marshal', 'steward', 'envoy', 'spy'];
   type Old = Char & { council?: boolean };
   s.houses = 6;
@@ -15,5 +28,4 @@ export function migrate(s: State): State {
   for (const f of s.fleets) { f.post = -1; f.worn = 0; f.until = 0; }
   if (s.battle) { s.battle.a.help = []; s.battle.b.help = []; }
   s.v = 2;
-  return s;
 }

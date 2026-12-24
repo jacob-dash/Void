@@ -1,5 +1,6 @@
 // Things that must always be true of a state. Used by the tests and long runs.
 import { adult, seatOf, shipCount, type State } from './core.ts';
+import { garrCap, sites, used } from './worlds.ts';
 
 export function problems(s: State): string[] {
   const out: string[] = [];
@@ -10,7 +11,10 @@ export function problems(s: State): string[] {
     if (y.owner && !r?.alive) bad(`${y.name} owned by a dead realm`);
     if (y.lord && !r?.lords[y.lord]) bad(`${y.name} has a lord the realm does not know`);
     if (y.occ && (!s.realms[y.occ]?.alive || y.occ === y.owner)) bad(`${y.name} has a bad occupier`);
-    num(y.pile, `${y.name} pile`);
+    num(y.pile, `${y.name} pile`); num(y.garr, `${y.name} garrison`);
+    if (y.garr > garrCap(y) + 1) bad(`${y.name} has more garrison than walls`);
+    if (y.occ && y.garr) bad(`${y.name} is occupied but still has a garrison`);
+    if (y.owner > 0 && used(y) > sites(s, y) + 7) bad(`${y.name} is overbuilt`);
   }
   for (const r of Object.values(s.realms)) {
     if (!r.alive || r.reaver) continue;
@@ -36,6 +40,8 @@ export function problems(s: State): string[] {
     if (c.spouse && (!p || p.died || p.spouse !== c.id)) bad(`${c.name} has a one-sided marriage`);
     if (c.heldBy && !s.realms[c.heldBy]?.alive) bad(`${c.name} is held by a dead realm`);
   }
+  if (!s.battle && s.fleets.some(f => f.fort)) bad('a garrison was left in the field');
+  for (const r of Object.values(s.realms)) if (r.alive && r.liege && !s.realms[r.liege]?.alive) bad(`${r.name} serves a dead liege`);
   const ids = new Set<number>();
   for (const f of s.fleets) {
     if (ids.has(f.id)) bad('duplicate fleet'); ids.add(f.id);

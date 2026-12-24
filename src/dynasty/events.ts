@@ -7,9 +7,9 @@ import {
   type Char, type Ev, type Post, type Realm, type Skill, type State,
 } from './core.ts';
 import {
-  POST_IDS, acceptFealty, freeSeats, lacks, seat, doExecute, doRansom, doRecruit, doRelease, matchOffer, matches, ransomPrice, recruitOffer, swearPact, wed,
+  POST_IDS, acceptFealty, freeSeats, seat, doExecute, doRansom, doRecruit, doRelease, matchOffer, matches, ransomPrice, recruitOffer, swearPact, wed,
 } from './actions.ts';
-import { BASTION } from './economy.ts';
+import { FORT, FORT_MAX, buildBlock, buildCost, startBuild } from './worlds.ts';
 import { fronts } from './fronts.ts';
 import { kill, loyaltyReasons, marry, memNow, newMinorDyn, makeChar, opinion, remember, single } from './people.ts';
 import { aboard, mood, newResident, stationThought } from './station.ts';
@@ -211,7 +211,7 @@ export const EVENTS: Record<string, Maker> = {
       title: 'A League against you', tone: 'war', faces: [l.ruler, ...s.league.members.filter(x => x !== l.id).slice(0, 2).map(x => s.realms[x].ruler)],
       text: `You have grown until your neighbours can't sleep. ${N(s, ruler(s, l))} has brought them together: ${m.join(', ')}. They will come for you together. Marry one, swear a pact with one, or buy one, and that one leaves. Or beat them.`,
       opts: [
-        { label: 'Let them come', hint: 'Stock the depots.', go: () => {} },
+        { label: 'Let them come', hint: 'Man the walls and stock the naval bases.', go: () => {} },
         { label: `Strike at ${l.name} first`, hint: 'War with the whole League, now, on your terms.', go: () => { const w = startWar(s, s.player, l.id, { kind: 'league' }); if (w && s.league) for (const x of s.league.members) joinWar(s, w, x, -1); } },
       ],
     };
@@ -435,7 +435,7 @@ export const EVENTS: Record<string, Maker> = {
       text: `${N(s, c)} puts a chart on your table. ${foe.name} is next door to ${y.name} with ${Math.round(realmPower(s, foe.id))} strength of warships. "And ours," ${they(c)} says, "are where, exactly?"`,
       opts: [
         { label: 'Promise a fleet', hint: 'Have one within 3 jumps in 90 days: +20. Break your word: -26.', go: () => { s.told[`promise${c.id}`] = s.day + 90; log(s, 'realm', `You promise ${c.name} a fleet near ${y.name} within 90 days.`, true); } },
-        { label: `Pay for a bastion at ${y.name}`, hint: `-${BASTION.alloy} alloy, -${BASTION.credits} credits. ${c.name} +14.`, off: y.bastion >= BASTION.max ? 'Already as strong as it gets' : lacks(r, BASTION), go: () => { r.alloy -= BASTION.alloy; r.credits -= BASTION.credits; y.bastion++; remember(s, c, boss(s), 14, `Fortified ${y.name}`, 10); } },
+        { label: `Pay for better walls at ${y.name}`, hint: `${FORT[Math.min(FORT_MAX, y.bastion + 1)].name}, ${buildCost(y, 'fort').days} days: -${buildCost(y, 'fort').alloy} alloy, -${buildCost(y, 'fort').credits} credits. ${c.name} +14.`, off: buildBlock(s, r, y, 'fort'), go: () => { startBuild(s, r, y, 'fort'); remember(s, c, boss(s), 14, `Fortified ${y.name}`, 10); } },
         { label: 'Tell them to hold the line', hint: `${c.name} -12.`, go: () => remember(s, c, boss(s), -12, 'Left my border open', 8) },
       ],
     };

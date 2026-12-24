@@ -9,7 +9,8 @@ import {
 } from './core.ts';
 import { bestCommander, makeFleet } from './gen.ts';
 export { jumps };
-import { doneMods, output } from './station.ts';
+import { berths, doneMods, output } from './station.ts';
+import { fleetRoute, shut } from './worlds.ts';
 
 export const VALUE: Record<Good, number> = { food: 0.8, ore: 0.9, fuel: 1, trade: 1.7 };
 /** Market prices per unit. Free traders always deal, never kindly. */
@@ -28,10 +29,8 @@ export function trade(s: State, r: Realm, g: Ware, buy: boolean): string {
 export const LOAD = 20;
 export const PILE_CAP = 60;
 export const DEPOT_CAP = 150;
+export const DEPOT_REACH = 2;
 export const HAULER = { alloy: 20, credits: 15 };
-export const WORKS = { alloy: 35, credits: 30, max: 3 };
-export const DEPOT = { alloy: 40, credits: 20 };
-export const BASTION = { alloy: 50, credits: 20, max: 3 };
 /** An outpost on an unclaimed system. */
 export const CLAIM = { alloy: 30, credits: 15 };
 export const TAX = [0.2, 0.38, 0.58];
@@ -47,13 +46,18 @@ export function yieldOf(s: State, y: Sys): number {
 function freightCost(s: State, r: number): (id: number) => number {
   const danger = new Set<number>();
   for (const f of s.fleets) if (!f.path.length && f.realm !== r && hostile(s, f.realm, r)) danger.add(f.sys);
+  for (const y of s.systems) if (shut(s, y, r)) danger.add(y.id);
   return id => (danger.has(id) ? 7 : s.systems[id].owner === r ? 1 : 1.3);
 }
 
+/** Lanes near one of your ports, where haulers fly twice as fast. */
+export const quick = (s: State, r: number, sys: number) => s.systems.some(y => y.port > 0 && y.owner === r && !y.occ && jumps(s, y.id, sys) <= 2);
+/** Haulers one world keeps busy. */
+export const haulsFor = (s: State, r: Realm, y: Sys) => (yieldOf(s, y) * 2 * JUMP * jumps(s, r.seat, y.id) * (quick(s, r.id, y.id) ? 0.6 : 1)) / LOAD;
 /** Haulers needed to bring everything home. */
 export function haulersNeeded(s: State, r: Realm): number {
   let n = 0;
-  for (const y of direct(s, r.id)) if (y.id !== r.seat && !y.occ) n += (yieldOf(s, y) * 2 * JUMP * jumps(s, r.seat, y.id)) / LOAD;
+  for (const y of direct(s, r.id)) if (y.id !== r.seat && !y.occ) n += haulsFor(s, r, y);
   return n;
 }
 export const haulersBusy = (s: State, r: number) => s.convoys.reduce((n, c) => n + (c.realm === r ? 1 : 0), 0);
@@ -82,6 +86,9 @@ function stock(r: Realm, g: Good, n: number): void {
   if (g === 'trade') r.credits += n * VALUE.trade; else r[g] += n;
 }
 
+/** An intersection earns: credits a day for every lane that meets at a port. */
+export const portPay = (s: State, y: Sys) => (y.port ? 0.22 * near(s, y.id).length : 0);
+
 export function economyTick(s: State): void {
   for (const y of s.systems) {
     if (y.owner <= 0) continue;
@@ -96,10 +103,12 @@ export function economyTick(s: State): void {
     if (y.lord) {
       const l = r.lords[y.lord];
       if (!l) { y.lord = 0; continue; }
-      r.credits += v * VALUE[y.kind] * TAX[l.tax] * 0.8;
+      r.credits += v * VALUE[y.kind] * TAX[l.tax] * 0.8 + portPay(s, y) * 0.5;
+      l.purse = Math.min(320, (l.purse ?? 0) + (1 - TAX[l.tax]) * v * 0.25);
       l.guard = Math.max(0, l.guard + (1 - TAX[l.tax]) * v * 0.32 * (l.guard > guardCap(s, y.lord) ? -1 : 1));
       continue;
     }
+    r.credits += portPay(s, y);
     if (y.id === r.seat) stock(r, y.kind, v);
     else y.pile = Math.min(PILE_CAP, y.pile + v);
   }
@@ -123,6 +132,10 @@ export function economyTick(s: State): void {
       r.ore -= melt;
       r.alloy += melt * 0.8;
       r.credits += o.credits;
+      // The harbour master keeps up alone, as long as there are berths and money.
+      if (r.autoHaul && !s.autopilot && Math.floor(s.day) % 5 === 0 && !besieged && r.haulers < berths(s) && haulersNeeded(s, r) + 0.6 > r.haulers && r.alloy >= HAULER.alloy + 15 && r.credits >= HAULER.credits + 15) {
+        r.haulers++; r.alloy -= HAULER.alloy; r.credits -= HAULER.credits;
+      }
     } else {
       // The rest of the galaxy's stations, in one line each.
       const n = direct(s, r.id).length;
@@ -160,7 +173,7 @@ function dispatch(s: State, r: Realm): void {
   for (const f of s.fleets) {
     if (f.realm !== r.id || f.rout || free <= 0) continue;
     const at = f.path.length ? f.path[f.path.length - 1] : f.sys;
-    if (at === r.seat || depotFor(s, f)) continue;
+    if (at === r.seat || fedHere(s, f) || (s.systems[at].owner === r.id && !s.systems[at].occ) || depotFor(s, f)) continue;
     const coming = s.convoys.reduce((n, c) => n + (c.fleet === f.id && c.phase === 'out' ? c.amount : 0), 0);
     if (f.supply + coming > supplyCap(f) * 0.7) continue;
     const n = drawSupply(r, LOAD);
@@ -182,13 +195,18 @@ function dispatch(s: State, r: Realm): void {
   }
 }
 
-/** The depot (if any) this fleet can draw from: its own system or next door. */
+/** On your own ground a fleet eats from your stores: no hauler, no order, unless an enemy sits on it. */
+export const fedHere = (s: State, f: Fleet) => { const y = s.systems[f.sys]; return y.owner === f.realm && !y.occ && !s.systems[s.realms[f.realm].seat].occ && !enemyHere(s, f); };
+
+/** The nearest naval base this fleet can draw from, if one is within two jumps. */
 export function depotFor(s: State, f: Fleet): Sys | null {
-  for (const id of [f.sys, ...near(s, f.sys)]) {
-    const y = s.systems[id];
-    if (y.depot > 0 && !y.occ && (y.owner === f.realm || allied(s, y.owner, f.realm))) return y;
+  let best: Sys | null = null, bd = DEPOT_REACH + 1;
+  for (const y of s.systems) {
+    if (y.depot <= 0 || y.occ || !(y.owner === f.realm || allied(s, y.owner, f.realm))) continue;
+    const d = jumps(s, f.sys, y.id);
+    if (d < bd) { bd = d; best = y; }
   }
-  return null;
+  return best;
 }
 
 function turnBack(s: State, r: Realm, c: Convoy): void {
@@ -199,17 +217,19 @@ function turnBack(s: State, r: Realm, c: Convoy): void {
 }
 
 function convoyTick(s: State): void {
+  const ports = s.systems.filter(y => y.port > 0 && !y.occ);
   for (const c of s.convoys.slice()) {
     const r = s.realms[c.realm];
     const gone = () => { s.convoys.splice(s.convoys.indexOf(c), 1); };
     if (!r?.alive) { gone(); continue; }
     if (c.path.length) {
-      c.t++;
+      c.t += ports.some(y => y.owner === c.realm && jumps(s, y.id, c.sys) <= 2) ? 2 : 1;
       if (c.t < JUMP) continue;
       c.t = 0;
       c.sys = c.path.shift()!;
       const raider = s.fleets.find(f => f.sys === c.sys && !f.path.length && !f.rout && hostile(s, f.realm, c.realm));
-      const guard = raider && s.fleets.some(f => f.sys === c.sys && !f.rout && (f.realm === c.realm || allied(s, f.realm, c.realm)));
+      const here = s.systems[c.sys];
+      const guard = raider && ((here.owner === c.realm && !here.occ && here.garr > 100) || s.fleets.some(f => f.sys === c.sys && !f.rout && (f.realm === c.realm || allied(s, f.realm, c.realm))));
       if (raider && !guard) {
         const worth = c.good === 'supply' ? c.amount : c.amount * VALUE[c.good];
         const rr = s.realms[raider.realm];
@@ -267,7 +287,7 @@ function supplyTick(s: State): void {
     if (f.worn > 0) f.worn = Math.max(0, f.worn - (f.path.length ? 0.002 : f.sys === r.seat || depotFor(s, f) ? 0.014 : atHome(s, f) ? 0.008 : 0.003) * (1 + 0.06 * (seated(s, r, 'marshal')?.skills.command ?? 0)));
     const need = supplyCap(f) - f.supply;
     if (need > 1 && !f.path.length) {
-      if (f.sys === r.seat && !s.systems[r.seat].occ) f.supply += drawSupply(r, Math.min(need, wingCount(f)));
+      if (fedHere(s, f)) f.supply += drawSupply(r, Math.min(need, wingCount(f)));
       else {
         const d = depotFor(s, f);
         if (d) { const n = Math.min(need, d.depot, wingCount(f)); d.depot -= n; f.supply += n; }
@@ -339,7 +359,7 @@ export function fleetPath(s: State, f: Fleet, to: number): number[] | null {
   const from = mid ? f.path[0] : f.sys;
   const danger = new Set<number>();
   for (const o of s.fleets) if (!o.path.length && !o.rout && hostile(s, o.realm, f.realm)) danger.add(o.sys);
-  const p = route(s, from, to, id => (danger.has(id) && id !== to ? 2.2 : 1));
+  const p = fleetRoute(s, mid ? { ...f, sys: from, came: f.sys } : f, from, to, id => (danger.has(id) && id !== to ? 2.2 : 1));
   return p && (mid ? [from, ...p] : p);
 }
 export function orderFleet(s: State, f: Fleet, to: number): boolean {
@@ -356,7 +376,17 @@ export function moveTick(s: State): void {
     f.t += f.supply <= 0 ? 0.6 : 1;
     if (f.t < JUMP) continue;
     f.t = 0;
+    f.came = f.sys;
     f.sys = f.path.shift()!;
+    const y = s.systems[f.sys];
+    if (!f.rout && shut(s, y, f.realm)) {
+      // The lane ends here until the wall comes down.
+      f.path = [];
+      if (y.bastion >= 4) {
+        f.ships = f.ships.map(v => v * 0.92);
+        if (f.realm === s.player || y.owner === s.player) log(s, 'war', `${f.name} loses ships in the minefields of ${y.name}.`, true);
+      }
+    }
     if (!f.path.length) f.rout = false;
   }
 }
@@ -401,9 +431,10 @@ function yard(s: State, r: Realm): void {
   q.work -= yardSpeed(s, r);
   if (q.work > 0) return;
   r.queue.shift();
-  let f = s.fleets.filter(x => x.realm === r.id && !x.levy && !x.path.length && x.sys === r.seat && !x.rout).sort((a, b) => points(b.ships) - points(a.ships))[0];
+  const m = s.systems[r.rally], at = m && m.owner === r.id && !m.occ && !m.siege && m.depot >= 0 ? r.rally : r.seat;
+  let f = s.fleets.filter(x => x.realm === r.id && !x.levy && !x.path.length && x.sys === at && !x.rout).sort((a, b) => points(b.ships) - points(a.ships))[0];
   if (!f) {
-    f = makeFleet(s, r.id, r.seat, new Array(10).fill(0));
+    f = makeFleet(s, r.id, at, new Array(10).fill(0));
     f.cmd = bestCommander(s, r)?.id ?? 0;
   }
   f.wings[q.cls]++;

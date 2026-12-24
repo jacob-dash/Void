@@ -24,7 +24,7 @@ function houses(s: State): string {
   ${s.league ? `<div class="alert ${s.league.target === s.player ? 'bad' : 'info'}" data-act="league" style="margin-bottom:8px">The League against ${esc(s.realms[s.league.target].name)}: ${s.league.members.length} houses</div>` : ''}
   ${list.sort((a, b) => rank(a) - rank(b) || held(s, b.id).length - held(s, a.id).length).map(r => {
     const b = ruler(s, r), v = opinion(s, b, boss);
-    const tag = hostile(s, r.id, s.player) ? '<span class="tag bad">at war</span>' : allied(s, r.id, s.player) ? '<span class="tag ok">pact</span>'
+    const tag = hostile(s, r.id, s.player) ? '<span class="tag bad">at war</span>' : r.liege === s.player ? '<span class="tag ok">your client</span>' : allied(s, r.id, s.player) ? '<span class="tag ok">pact</span>'
       : s.league?.target === s.player && s.league.members.includes(r.id) ? '<span class="tag warn">League</span>' : close.has(r.id) ? '' : `<small class="dim">${jumps(s, me(s).seat, r.seat)} jumps away</small>`;
     return `<div class="house ${G.realm === r.id ? 'on' : ''}" data-act="realm" data-a="${r.id}">${charFace(s, b, 50)}<div class="grow"><div class="row between"><b>${realmDot(r)}</b><b class="${tone(v)}"${tip('What their ruler thinks of you')}>${signed(v)}</b></div><small>${esc(b.name)}, wants ${WANTS[b.motive]}</small><div class="row between"><small class="dim">${held(s, r.id).length} systems, fleet ${n0(realmPower(s, r.id))}</small>${tag}</div></div></div>`;
   }).join('') || '<small>Nobody here.</small>'}`;
@@ -40,7 +40,7 @@ function overview(s: State, r: Realm): string {
   const say = wish < -50 ? '<span class="ok">Not while this holds</span>' : wish > 1.6 ? '<b class="bad">They are thinking about it</b>' : wish > 0.6 ? '<span class="warn">If it got easier</span>' : '<span class="ok">Not now</span>';
   return `<h2>${realmDot(r)}</h2>
   <div class="wrap">${kv('Holds', `<b>${held(s, r.id).length} systems, ${Object.keys(r.lords).length} lords</b>`)}${kv('Fleet', `<b>${n0(realmPower(s, r.id))}</b> <small>against your ${n0(realmPower(s, s.player))}</small>`)}${kv('Fights as', DOCTRINE[r.doctrine]?.name ?? '')}${kv('War weariness', n0(r.weary))}
-  ${kv('Pacts', friends.map(o => realmDot(o, s.dyns[o.dyn].name)).join(' ') || 'none')}${kv('At war with', foes.map(o => realmDot(o, s.dyns[o.dyn].name)).join(' ') || 'nobody')}</div>
+  ${r.liege ? kv('Sworn to', realmDot(s.realms[r.liege]), 'A client house. It pays tribute and joins every war of its liege.') : ''}${kv('Pacts', friends.map(o => realmDot(o, s.dyns[o.dyn].name)).join(' ') || 'none')}${kv('At war with', foes.map(o => realmDot(o, s.dyns[o.dyn].name)).join(' ') || 'nobody')}</div>
   ${f.sys.length ? `<h3>Your shared border</h3>${kv('Your strength there', `<b>${n0(f.cover)}</b> ${frontTag(f)}`, 'Fleets within three jumps count in full. What is further away counts for little, because it would arrive too late.')}${kv('All of their strength', `<b>${n0(f.threat)}</b>`)}${kv('How much of it is near you', `<b>${n0(100 - exposed(s, r.id, s.player) * 100)}%</b>`)}
   ${kv('Would they attack you?', say, 'They weigh their strength against what they can see on your border, what they think of you, and what they want.')}
   <div class="row wrap">${btn('Show the border', 'sys', f.key)}</div>` : `<div class="row wrap">${btn('Show on the map', 'sys', r.seat)}</div>`}

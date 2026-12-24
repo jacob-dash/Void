@@ -6,6 +6,7 @@ import {
   COVER, allied, clamp, enemiesOf, fleetPower, held, hostile, jumps, near, nearest, neighbours, realmPower, type Fleet, type State,
 } from './core.ts';
 import { orderFleet } from './economy.ts';
+import { wall } from './worlds.ts';
 
 /** Our systems within two jumps of theirs. */
 export function border(s: State, r: number, n: number): number[] {
@@ -21,7 +22,7 @@ export function cover(s: State, r: number, sys: number[]): number {
   }
   const l = s.realms[r].lords;
   for (const id in l) p += l[id].guard * (sys.some(y => s.systems[y].lord === Number(id)) ? 0.6 : 0.15);
-  return p * (1 + 0.06 * Math.max(0, ...sys.map(y => s.systems[y].bastion)));
+  return p + wall(s, sys);
 }
 export interface Front {
   foe: number;
@@ -29,21 +30,23 @@ export interface Front {
   /** Where a fleet should stand to hold it. */
   key: number;
   cover: number;
+  /** The part of it that is garrison. */
+  wall: number;
   threat: number;
   state: 'war' | 'pact' | 'held' | 'thin' | 'open';
 }
 export function front(s: State, r: number, n: number): Front {
   const sys = border(s, r, n), c = cover(s, r, sys), threat = realmPower(s, n), q = c / Math.max(1, threat);
   const key = sys.slice().sort((a, b) => worth(s, b) - worth(s, a))[0] ?? s.realms[r].seat;
-  return { foe: n, sys, key, cover: c, threat, state: hostile(s, r, n) ? 'war' : allied(s, r, n) ? 'pact' : q >= 0.75 ? 'held' : q >= 0.4 ? 'thin' : 'open' };
+  return { foe: n, sys, key, cover: c, wall: wall(s, sys), threat, state: hostile(s, r, n) ? 'war' : allied(s, r, n) ? 'pact' : q >= 0.75 ? 'held' : q >= 0.4 ? 'thin' : 'open' };
 }
-const worth = (s: State, id: number) => { const y = s.systems[id]; return y.rich + y.bastion + (y.depot >= 0 ? 4 : 0); };
+const worth = (s: State, id: number) => { const y = s.systems[id]; return y.rich + y.bastion * 2 + (y.depot >= 0 ? 4 : 0); };
 export const fronts = (s: State, r: number): Front[] => neighbours(s, r).map(n => front(s, r, n)).sort((a, b) => b.threat - b.cover - (a.threat - a.cover));
 
 /** How exposed a realm looks to a neighbour: 0 fully guarded, 1 nobody home. */
 export const exposed = (s: State, r: number, by: number): number => {
   const f = front(s, r, by), total = Math.max(1, realmPower(s, r));
-  return f.sys.length ? clamp(1 - f.cover / total, 0, 1) : 0;
+  return f.sys.length ? clamp(1 - (f.cover - f.wall) / total, 0, 1) : 0;
 };
 
 /** Enemy strength in a system, plus most of what could join it from next door. */
