@@ -10,7 +10,7 @@ import {
 import { bestCommander, buildWings, makeFleet } from './gen.ts';
 export { jumps };
 import { aboard, berths, doneMods, output } from './station.ts';
-import { count, fleetRoute, has as built, shut, steps, zones } from './worlds.ts';
+import { CITY_TAX, EXCHANGE, FARM, STORE, count, fleetRoute, has as built, shut, steps, zones } from './worlds.ts';
 
 export const VALUE: Record<Good, number> = { food: 0.8, ore: 0.9, fuel: 1, trade: 1.7 };
 /** Market prices per unit. Free traders always deal, never kindly. */
@@ -81,7 +81,7 @@ function drawSupply(r: Realm, want: number, keep = 6): number {
   return n;
 }
 
-export const storeCap = (s: State, r: Realm) => (r.id === s.player ? 160 + 120 * doneMods(s, 'vault') : 220);
+export const storeCap = (s: State, r: Realm) => (r.id === s.player ? 160 + 120 * doneMods(s, 'vault') : 220) + STORE * count(s, r.id, 'store');
 export function guardCap(s: State, lord: number): number {
   let n = 0;
   for (const y of s.systems) if (y.lord === lord) n += 130 + 60 * y.rich + 40 * y.works;
@@ -95,6 +95,10 @@ function stock(r: Realm, g: Good, n: number): void {
 /** What a fleet costs a day in credits. Titans at home or at a naval base cost about a third. */
 export const payOf = (s: State, f: Fleet) => PAY * (bulk(f) - (f.wings[TITAN] && !f.path.length && (f.sys === s.realms[f.realm].seat || depotFor(s, f)?.id === f.sys) ? f.wings[TITAN] * mouths(TITAN) * (1 - DOCKED) : 0));
 export const FOUNDRY = 0.3;
+/** What the workshops make a day: more on ground that suits them, half under a governor. */
+export const foundryMakes = (y: Sys) => FOUNDRY * (y.kind === 'ore' ? 5 / 3 : 1) * (y.lord ? 0.5 : 1);
+export const farmMakes = (y: Sys) => FARM * (y.kind === 'food' ? 1.6 : 1) * (y.lord ? 0.5 : 1);
+export const exchangeMakes = (y: Sys) => EXCHANGE * (y.kind === 'trade' ? 1.6 : 1) * (y.lord ? 0.5 : 1);
 export const portPay = (s: State, y: Sys) => (y.port ? 0.22 * near(s, y.id).length : 0);
 
 export function economyTick(s: State): void {
@@ -116,7 +120,13 @@ export function economyTick(s: State): void {
       if (o?.alive) o.credits += v * VALUE[y.kind] * 0.5;
       continue;
     }
-    if (built(y, 'foundry')) r.alloy += FOUNDRY * (y.kind === 'ore' ? 5 / 3 : 1) * (y.lord ? 0.5 : 1);
+    if (built(y, 'foundry')) r.alloy += foundryMakes(y);
+    if (y.extra || y.city) {
+      const k = y.lord ? 0.5 : 1;
+      if (y.city) r.credits += CITY_TAX * y.city * k;
+      if (built(y, 'farm')) r.food += farmMakes(y);
+      if (built(y, 'exchange')) r.credits += exchangeMakes(y);
+    }
     if (y.lord) {
       const l = r.lords[y.lord];
       if (!l) { y.lord = 0; continue; }

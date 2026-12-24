@@ -679,7 +679,7 @@ export function give(s: State, id: number, to: number): void {
     y.lord = 0;
     if (!s.systems.some(o => o.lord === lord)) dropLord(old, lord);
   }
-  y.owner = to; y.occ = 0; y.siege = 0; y.pile = 0; y.lord = 0; y.job = null; y.plan = '';
+  y.owner = to; y.occ = 0; y.siege = 0; y.pile = 0; y.lord = 0; y.job = null; y.plan = ''; delete y.queue;
   for (const c of s.convoys) if (c.realm === old?.id && c.dest === id && c.phase === 'out' && c.good !== 'supply') c.amount = 0;
 }
 export function dropLord(r: Realm, id: number): void { delete r.lords[id]; }
@@ -722,7 +722,7 @@ export function kneel(s: State, r: Realm, to: Realm, willing: boolean): void {
   endRealm(s, r);
   for (const c of court(s, r.id)) c.realm = to.id;
   for (const y of lands) {
-    y.owner = to.id; y.occ = 0; y.siege = 0;
+    y.owner = to.id; y.occ = 0; y.siege = 0; delete y.queue;
     if (!y.lord) y.lord = boss.id;
   }
   for (const id in oldLords) to.lords[id] = { ...oldLords[id], plot: 0 };
@@ -764,7 +764,7 @@ export function secede(s: State, from: Realm, ids: number[], fight = true, frien
     delete from.lords[id];
     if (!friendly) remember(s, ruler(s, from), c, -35, 'Betrayed us and broke away', 15, true);
   }
-  for (const y of lands) { y.owner = r.id; y.occ = 0; y.siege = 0; if (y.lord === lead.id) y.lord = 0; }
+  for (const y of lands) { delete y.queue; y.owner = r.id; y.occ = 0; y.siege = 0; if (y.lord === lead.id) y.lord = 0; }
   // The banners they already had in the field stay loyal to them.
   for (const f of s.fleets.slice()) if (f.realm === from.id && f.levy) { const g = leaveHost(s, f, ids); if (g) { g.realm = r.id; g.levy = 0; g.host = undefined; g.path = []; g.t = 0; if (g.cmd && s.chars[g.cmd]?.realm !== r.id) g.cmd = 0; } }
   // Officers and whole crews go over with them, and the guard fills out into a real fleet.
@@ -788,7 +788,7 @@ export function crush(s: State, rebel: Realm, to: Realm): void {
   const lands = held(s, rebel.id);
   endRealm(s, rebel);
   for (const c of court(s, rebel.id)) c.realm = to.id;
-  for (const y of lands) { y.owner = to.id; y.lord = 0; y.occ = 0; }
+  for (const y of lands) { delete y.queue; y.owner = to.id; y.lord = 0; y.occ = 0; }
   to.renown += 6;
   log(s, 'realm', `The rebellion of ${fullName(s, boss)} is crushed. Their systems return to ${to.name}.`, to.id === s.player);
   if (to.id === s.player && !s.autopilot) { boss.heldBy = to.id; queueEvent(s, 'traitor', { who: boss.id }); return; }

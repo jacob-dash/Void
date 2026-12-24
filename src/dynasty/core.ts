@@ -72,7 +72,7 @@ export const POSTS: Record<Post, { name: string; skill: Skill; text: string }> =
 };
 
 /** What can be built on a world, and what a world can be for. */
-export type Build = 'fort' | 'works' | 'base' | 'port' | 'foundry' | 'yard' | 'barracks' | 'academy';
+export type Build = 'works' | 'city' | 'fort' | 'base' | 'port' | 'foundry' | 'farm' | 'exchange' | 'store' | 'yard' | 'barracks' | 'academy' | 'court';
 export type Plan = '' | 'fortress' | 'industry' | 'hub';
 
 export interface Lord {
@@ -103,7 +103,14 @@ export interface Sys {
   /** Garrison strength standing here now. */
   garr: number;
   port: number;
-  job: { kind: Build; left: number; total: number } | null;
+  /** `paid` is what the player put in, and gets back by calling it off. */
+  job: { kind: Build; left: number; total: number; paid?: { alloy: number; credits: number } } | null;
+  /** What the player lined up after that. Each is paid for when it starts; `at` keeps the order across worlds. */
+  queue?: { kind: Build; at: number }[];
+  /** Which building stands in which slot, so they stay where they were put. */
+  grid?: (Build | '')[];
+  /** City districts. Each opens one more building slot. */
+  city?: number;
   /** What the owner wants this world to become; it builds itself up when there is alloy. */
   plan: Plan;
   /** Does this world build itself up? Missing = as the realm does. */
@@ -118,7 +125,7 @@ export interface Sys {
   siege: number;
   pile: number;
   sector: number;
-  /** Buildings without levels that stand here (foundry, yard, barracks, academy). */
+  /** Buildings without levels that stand here (foundry, yard, barracks and so on). */
   extra?: Build[];
   /** What makes this place a natural stronghold, where the greatest walls can stand. */
   hold?: string;
@@ -608,10 +615,12 @@ export function grip(s: State, r: Realm): number {
   const c = ruler(s, r);
   const hall = r.id === s.player && s.station.mods.some(m => m.kind === 'office' && m.done <= s.day) ? 1 : 0;
   const st = seated(s, r, 'steward')?.skills.steward ?? 0;
+  let courts = 0;
+  for (const y of s.systems) if (y.extra && y.owner === r.id && !y.occ && y.extra.includes('court')) courts++;
   // Lords who are content take work off the crown.
   let calm = 0;
   for (const k in r.lords) if (r.lords[k].plot < 10) calm++;
-  return 3 + Math.min(4, Math.floor(calm / 3)) + Math.floor((c?.skills.steward ?? 4) / 4) + hall + (st >= 8 ? 2 : st ? 1 : 0);
+  return 3 + Math.min(4, Math.floor(calm / 3)) + Math.floor((c?.skills.steward ?? 4) / 4) + hall + Math.min(2, courts) + (st >= 8 ? 2 : st ? 1 : 0);
 }
 /** Worlds with a governor a realm can keep an eye on. Past that they pay less and less: that land is better off with a vassal. */
 export function reachOf(s: State, r: Realm): number {

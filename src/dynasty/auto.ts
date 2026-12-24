@@ -1,12 +1,12 @@
 // Auto build for the player's realm: worlds, ships and station rooms, each switched on by itself.
 // It does nothing the player could not do by hand, at the same prices, and always leaves a reserve.
 
-import { CLS_NAME, TITAN, WING_COST, direct, enemiesOf, fullName, grip, held, log, type Module, type Realm, type State, type Sys } from './core.ts';
+import { CLS_NAME, TITAN, WING_COST, direct, enemiesOf, fullName, grip, held, log, type Build, type Module, type Realm, type State, type Sys } from './core.ts';
 import { haulersNeeded, queueWing, storeCap, wingPrice } from './economy.ts';
 import { wantedClass } from './gen.ts';
 import { appoint } from './politics.ts';
 import { GRID_H, GRID_W, MODS, aboard, beds, berths, canPlace, doneMods, output, power, touching } from './station.ts';
-import { BUILD, FORT, RESERVE, buildBlock, buildCost, nextStep, purpose, selfBuilt, startBuild } from './worlds.ts';
+import { RESERVE, buildBlock, buildCost, levelOf, nameOf, nextStep, purpose, selfBuilt, startBuild, waiting } from './worlds.ts';
 
 export type Kind = 'worlds' | 'ships' | 'rooms';
 export const KINDS: Kind[] = ['worlds', 'ships', 'rooms'];
@@ -35,7 +35,7 @@ function worldStep(s: State, r: Realm): Step {
   }
   if (!best) return idle(busy ? `Building on ${busy} world${busy > 1 ? 's' : ''}` : 'Every world is built up');
   const { y, k } = best;
-  return { text: `${k === 'fort' ? FORT[y.bastion + 1].name : BUILD[k as keyof typeof BUILD].name} on ${y.name}`, ...pick(buildCost(y, k as keyof typeof BUILD)), start: () => startBuild(s, r, y, k as keyof typeof BUILD) };
+  return { text: `${nameOf(y, k as Build, levelOf(y, k as Build) + 1)} on ${y.name}`, ...pick(buildCost(y, k as Build)), start: () => startBuild(s, r, y, k as Build) };
 }
 const pick = (c: { alloy: number; credits: number }) => ({ alloy: c.alloy, credits: c.credits });
 
@@ -143,7 +143,7 @@ export function autoTick(s: State): void {
     const a = appoint(s, r);
     if (a) log(s, 'realm', `${fullName(s, s.chars[a.who])} is sent to govern ${s.systems[a.sys].name}.`, true);
   }
-  if (!on || s.autopilot || !r.alive || Math.floor(s.day) % 3) return;
+  if (!on || s.autopilot || !r.alive || Math.floor(s.day) % 3 || waiting(s)) return;
   for (const k of order(s, r)) {
     if (!on[k]) continue;
     const d = STEP[k](s, r);

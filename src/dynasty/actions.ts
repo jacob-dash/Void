@@ -239,7 +239,7 @@ export const lacks = (r: Realm, c: { alloy: number; credits: number }) =>
 /** Start building on one of your worlds. A lord whose world you pay for remembers it. */
 export function develop(s: State, id: number, k: Build): string {
   const y = s.systems[id], no = startBuild(s, me(s), y, k);
-  if (!no && y.lord) remember(s, s.chars[y.lord], ruler(s, me(s)), 10, `Paid for the ${BUILD[k].name.toLowerCase()} at ${y.name}`, 6);
+
   if (!no && y.owner !== s.player) remember(s, ruler(s, s.realms[y.owner]), ruler(s, me(s)), 10, `Paid for the ${BUILD[k].name.toLowerCase()} at ${y.name}`, 6);
   return no;
 }

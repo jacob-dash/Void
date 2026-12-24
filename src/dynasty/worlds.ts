@@ -2,10 +2,11 @@
 // it closes the lanes through its system, and it makes whoever wants in pay for it.
 
 import {
-  alive, allied, clamp, crown, serves, fleetPower, hostile, jumps, log, near, neighbours, points, route, shipCount,
+  alive, allied, clamp, crown, serves, fleetPower, hostile, jumps, log, near, neighbours, points, route, ruler, shipCount,
   type Build, type Char, type Fleet, type Plan, type Realm, type State, type Sys,
 } from './core.ts';
 import { buildWings, makeFleet } from './gen.ts';
+import { remember } from './people.ts';
 
 export interface FortLevel { name: string; text: string; cap: number; alloy: number; days: number }
 /** Index = level. Each stage does something the one before did not. */
@@ -24,29 +25,46 @@ export const FORT_PLAIN = 4;
 export const WORKS_MAX = 4;
 export const BUILD: Record<Build, { name: string; max: number; text: string }> = {
   fort: { name: 'Fortress', max: FORT_MAX, text: 'Garrison, guns and a closed lane.' },
-  works: { name: 'Works', max: WORKS_MAX, text: '+40% yield each.' },
+  works: { name: 'Works', max: WORKS_MAX, text: 'Each one adds 40% to what the world yields.' },
+  city: { name: 'City', max: 3, text: 'Opens one more building slot and pays a little tax.' },
   base: { name: 'Naval base', max: 1, text: 'Stores supply for fleets here and up to two jumps out. Fleets rest and refit here, and new wings can muster here.' },
-  foundry: { name: 'Foundry', max: 1, text: 'Smelts on the spot: 0.3 alloy a day, 0.5 on an ore world, half of that under a governor. No haulers.' },
+  foundry: { name: 'Foundry', max: 1, text: 'Smelts on the spot, so it needs no haulers. Best on an ore world, half as good under a governor.' },
+  farm: { name: 'Dome farms', max: 1, text: 'Grows food on the spot, so it needs no haulers. Best on a farm world, half as good under a governor.' },
+  exchange: { name: 'Exchange', max: 1, text: 'Traders settle and pay for it. Best on a trade world, half as good under a governor.' },
+  store: { name: 'Storehouse', max: 1, text: 'Your stores hold more of everything.' },
   yard: { name: 'Shipyard', max: 1, text: 'All your wings build 25% faster, for up to four shipyards.' },
   barracks: { name: 'Barracks', max: 1, text: 'Garrison 30% larger, and it recovers twice as fast.' },
   academy: { name: 'Academy', max: 1, text: 'Everyone in training under you learns half as fast again.' },
   port: { name: 'Port', max: 1, text: 'Haulers fly twice as fast within two jumps, 3 more berths, and credits for every lane that meets here.' },
+  court: { name: 'Magistrate', max: 1, text: 'Takes work off you: you can rule one more world yourself. Two magistrates at most.' },
 };
 export const BUILDS = Object.keys(BUILD) as Build[];
+/** Districts lie on open ground and take no building slot. */
+export const DISTRICTS: Build[] = ['works', 'city'];
+export const isDistrict = (k: Build) => k === 'works' || k === 'city';
+export const FARM = 0.4, EXCHANGE = 0.6, CITY_TAX = 0.15, STORE = 80;
 export const has = (y: Sys, k: Build) => !!y.extra?.includes(k);
-export const levelOf = (y: Sys, k: Build) => (k === 'fort' ? y.bastion : k === 'works' ? y.works : k === 'base' ? (y.depot >= 0 ? 1 : 0) : k === 'port' ? y.port : has(y, k) ? 1 : 0);
+export const levelOf = (y: Sys, k: Build) => (k === 'fort' ? y.bastion : k === 'works' ? y.works : k === 'city' ? y.city ?? 0 : k === 'base' ? (y.depot >= 0 ? 1 : 0) : k === 'port' ? y.port : has(y, k) ? 1 : 0);
 /** How high this building can go here: the two greatest walls need a natural stronghold. */
 export const maxOf = (y: Sys, k: Build) => (k === 'fort' ? (y.hold ? FORT_MAX : Math.max(FORT_PLAIN, y.bastion)) : BUILD[k].max);
+/** What the works are called where they stand. */
+export const WORKS_NAME: Record<Sys['kind'], string> = { food: 'Fields', ore: 'Mines', fuel: 'Gas wells', trade: 'Markets' };
+/** Its name on this world, at this stage: "Gate", not "Fortress". */
+export const nameOf = (y: Sys, k: Build, lvl = levelOf(y, k)) => (k === 'works' ? WORKS_NAME[y.kind] : k === 'fort' && lvl ? FORT[Math.min(FORT_MAX, lvl)].name : BUILD[k].name);
 /** Buildings of this kind a realm has working. */
 export const count = (s: State, r: number, k: Build) => s.systems.reduce((n, y) => n + (y.owner === r && !y.occ && levelOf(y, k) > 0 ? 1 : 0), 0);
-/** Building slots. One building takes one slot and is improved where it stands, so what you leave out matters. */
-export const sites = (s: State, y: Sys) => (s.realms[y.owner]?.seat === y.id ? 6 : 2 + Math.min(3, y.rich));
-export const used = (y: Sys) => BUILDS.reduce((n, k) => n + (levelOf(y, k) > 0 ? 1 : 0), 0);
+/** Building slots. One building takes one slot and is improved where it stands, so what you leave out matters. Cities open more. */
+const ground = (s: State, y: Sys) => (s.realms[y.owner]?.seat === y.id ? 5 : 1 + Math.min(3, y.rich));
+export const sites = (s: State, y: Sys) => ground(s, y) + (y.city ?? 0);
+export const sitesMax = (s: State, y: Sys) => ground(s, y) + BUILD.city.max;
+export const used = (y: Sys) => BUILDS.reduce((n, k) => n + (!isDistrict(k) && levelOf(y, k) > 0 ? 1 : 0), 0);
 
-const PRICE = { base: { alloy: 45, credits: 20, days: 20 }, port: { alloy: 50, credits: 40, days: 25 }, foundry: { alloy: 80, credits: 50, days: 30 }, yard: { alloy: 90, credits: 60, days: 35 }, barracks: { alloy: 70, credits: 40, days: 25 }, academy: { alloy: 60, credits: 80, days: 30 } };
-export function buildCost(y: Sys, k: Build): { alloy: number; credits: number; days: number } {
-  if (k === 'fort') { const f = FORT[Math.min(FORT_MAX, y.bastion + 1)]; return { alloy: f.alloy, credits: Math.round(f.alloy * 0.4), days: f.days }; }
-  if (k === 'works') return { alloy: Math.round(14 + 21 * (y.works + 1)), credits: Math.round(12 + 18 * (y.works + 1)), days: 15 + 5 * y.works };
+const PRICE = { base: { alloy: 45, credits: 20, days: 20 }, port: { alloy: 50, credits: 40, days: 25 }, foundry: { alloy: 80, credits: 50, days: 30 }, yard: { alloy: 90, credits: 60, days: 35 }, barracks: { alloy: 70, credits: 40, days: 25 }, academy: { alloy: 60, credits: 80, days: 30 }, farm: { alloy: 50, credits: 30, days: 22 }, exchange: { alloy: 55, credits: 45, days: 25 }, store: { alloy: 40, credits: 20, days: 18 }, court: { alloy: 70, credits: 90, days: 35 } };
+/** Price of the next stage, or of the one after `lvl` stages. */
+export function buildCost(y: Sys, k: Build, lvl = levelOf(y, k)): { alloy: number; credits: number; days: number } {
+  if (k === 'fort') { const f = FORT[Math.min(FORT_MAX, lvl + 1)]; return { alloy: f.alloy, credits: Math.round(f.alloy * 0.4), days: f.days }; }
+  if (k === 'works') return { alloy: Math.round(14 + 21 * (lvl + 1)), credits: Math.round(12 + 18 * (lvl + 1)), days: 15 + 5 * lvl };
+  if (k === 'city') return { alloy: 40 + 25 * lvl, credits: 50 + 30 * lvl, days: 25 + 5 * lvl };
   return PRICE[k as keyof typeof PRICE];
 }
 /** Why this cannot be started here right now ('' if it can). */
@@ -54,8 +72,8 @@ export function buildBlock(s: State, r: Realm, y: Sys, k: Build, free = false): 
   if (y.owner !== r.id && !serves(s, y.owner, r.id)) return 'Not yours';
   if (y.occ) return 'Occupied by the enemy';
   if (levelOf(y, k) >= maxOf(y, k)) return k === 'fort' && y.bastion < FORT_MAX ? 'Higher walls need a natural stronghold' : 'Fully built';
-  if (y.job) return `Busy with the ${BUILD[y.job.kind].name.toLowerCase()}`;
-  if (!levelOf(y, k) && used(y) >= sites(s, y)) return 'Every slot is taken';
+  if (y.job) return `Busy with the ${nameOf(y, y.job.kind, levelOf(y, y.job.kind) + 1).toLowerCase()}`;
+  if (!isDistrict(k) && !levelOf(y, k) && used(y) >= sites(s, y)) return 'Every slot is taken';
   if (free) return '';
   const c = buildCost(y, k);
   return r.alloy < c.alloy ? `Needs ${c.alloy} alloy` : r.credits < c.credits ? `Needs ${c.credits} credits` : '';
@@ -66,21 +84,119 @@ export function startBuild(s: State, r: Realm, y: Sys, k: Build): string {
   const c = buildCost(y, k);
   r.alloy -= c.alloy; r.credits -= c.credits;
   y.job = { kind: k, left: c.days, total: c.days };
+  if (r.id === s.player) y.job.paid = { alloy: c.alloy, credits: c.credits };
   return '';
 }
+
+// ---- The player's queue ---------------------------------------------------------------------
+
+export const QUEUE_MAX = 8;
+/** Stages of a building once everything lined up here is done. */
+export const planned = (y: Sys, k: Build) => levelOf(y, k) + (y.job?.kind === k ? 1 : 0) + (y.queue ?? []).reduce((n, q) => n + (q.kind === k ? 1 : 0), 0);
+export const usedLater = (y: Sys) => BUILDS.reduce((n, k) => n + (!isDistrict(k) && planned(y, k) > 0 ? 1 : 0), 0);
+export const sitesLater = (s: State, y: Sys) => sites(s, y) + planned(y, 'city') - levelOf(y, 'city');
+/** Why this cannot be lined up here ('' if it can). Money is no reason: it waits for it. */
+export function queueBlock(s: State, r: Realm, y: Sys, k: Build): string {
+  if (y.owner !== r.id) return 'Not yours';
+  if (y.occ) return 'Occupied by the enemy';
+  if (planned(y, k) >= maxOf(y, k)) return k === 'fort' && planned(y, k) < FORT_MAX ? 'Higher walls need a natural stronghold' : planned(y, k) > levelOf(y, k) ? 'Already on order' : 'Fully built';
+  if (!isDistrict(k) && !planned(y, k) && usedLater(y) >= sitesLater(s, y)) return 'Every slot is taken';
+  return (y.queue?.length ?? 0) >= QUEUE_MAX ? 'The queue is full' : '';
+}
+export function queueBuild(s: State, r: Realm, y: Sys, k: Build): string {
+  const no = queueBlock(s, r, y, k);
+  if (no) return no;
+  y.queue = [...(y.queue ?? []), { kind: k, at: s.next++ }];
+  nextInLine(s, r, y);
+  return '';
+}
+/** Drops what makes no sense any more, for one because the city it waited for was called off. */
+function tidyQueue(s: State, r: Realm, y: Sys): void {
+  const old = y.queue ?? [];
+  y.queue = [];
+  for (const q of old) if (!queueBlock(s, r, y, q.kind)) y.queue.push(q);
+  if (!y.queue.length) delete y.queue;
+}
+/** Starts the first thing in line if there is nothing going on and the money is there. False = still waiting for money. */
+function nextInLine(s: State, r: Realm, y: Sys): boolean {
+  if (y.job || y.occ || y.siege || !y.queue?.length) return true;
+  tidyQueue(s, r, y);
+  if (!y.queue) return true;
+  if (startBuild(s, r, y, y.queue[0].kind)) return false;
+  y.queue.shift();
+  if (!y.queue.length) delete y.queue;
+  return true;
+}
+/** Is something the player lined up waiting for money? Then nothing else gets to spend it. */
+export const waiting = (s: State): boolean => s.systems.some(y => y.owner === s.player && !y.job && !y.occ && !y.siege && !!y.queue?.length);
+/** Call off what is being built (-1) or something in line. What the player paid comes back in full. */
+export function cancelBuild(s: State, r: Realm, y: Sys, i: number): void {
+  if (y.owner !== r.id) return;
+  if (i < 0) {
+    if (!y.job?.paid) return;
+    r.alloy += y.job.paid.alloy; r.credits += y.job.paid.credits; y.job = null;
+  } else y.queue?.splice(i, 1);
+  tidyQueue(s, r, y);
+  nextInLine(s, r, y);
+}
+/** Move something in line one place forward. */
+export function hasten(s: State, r: Realm, y: Sys, i: number): void {
+  const q = y.queue;
+  if (!q || i < 1 || i >= q.length || y.owner !== r.id) return;
+  // Trade places but not turns, so other worlds are not overtaken.
+  [q[i - 1], q[i]] = [{ kind: q[i].kind, at: q[i - 1].at }, { kind: q[i - 1].kind, at: q[i].at }];
+  tidyQueue(s, r, y);
+}
+/** Pull one building down and start another in its place. */
+export function swapBlock(s: State, r: Realm, y: Sys, k: Build): string {
+  if (y.owner !== r.id) return 'Not yours';
+  if (y.occ || y.siege) return 'Not under siege';
+  if (y.job) return 'Something is being built';
+  if (isDistrict(k)) return 'Districts take no slot';
+  if (planned(y, k)) return 'Already here';
+  const c = buildCost(y, k);
+  return r.alloy < c.alloy ? `Needs ${c.alloy} alloy` : r.credits < c.credits ? `Needs ${c.credits} credits` : used(y) - 1 >= sites(s, y) ? 'Every slot is taken' : '';
+}
+export function swapBuild(s: State, r: Realm, y: Sys, old: Build, k: Build): string {
+  const no = !levelOf(y, old) || isDistrict(old) ? 'Nothing stands there' : swapBlock(s, r, y, k);
+  if (no) return no;
+  const g = slotGrid(s, y);
+  raze(y, old);
+  y.grid = g.map(x => (x === old ? k : x));
+  return startBuild(s, r, y, k);
+}
+/** What is in each open slot, left to right. Buildings keep their place; new ones take the first free one. */
+export function slotGrid(s: State, y: Sys): (Build | '')[] {
+  const here = BUILDS.filter(k => !isDistrict(k) && planned(y, k) > 0), n = Math.max(sitesLater(s, y), here.length);
+  const g: (Build | '')[] = Array.from({ length: n }, (_, i) => { const k = y.grid?.[i]; return k && here.includes(k) && y.grid!.indexOf(k) === i ? k : ''; });
+  for (const k of here) if (!g.includes(k)) g[g.indexOf('')] = k;
+  return g;
+}
+/** Line something up for this very slot. */
+export function queueAt(s: State, r: Realm, y: Sys, k: Build, slot: number): string {
+  const g = slotGrid(s, y), no = queueBuild(s, r, y, k);
+  if (!no && !isDistrict(k) && g[slot] === '' && !g.includes(k)) { g[slot] = k; y.grid = g; }
+  return no;
+}
+
 export function finishBuild(y: Sys, k: Build): void {
   if (k === 'fort') y.bastion = Math.min(maxOf(y, 'fort'), y.bastion + 1);
   else if (k === 'works') y.works = Math.min(WORKS_MAX, y.works + 1);
+  else if (k === 'city') y.city = Math.min(BUILD.city.max, (y.city ?? 0) + 1);
   else if (k === 'base') y.depot = Math.max(0, y.depot);
   else if (k === 'port') y.port = 1;
   else if (!has(y, k)) y.extra = [...(y.extra ?? []), k];
 }
-/** Tear a building down to free its slot. Nothing comes back. */
+/** Can this city be cleared? Not while a building stands in the slot it opened. */
+export const cityNeeded = (s: State, y: Sys) => usedLater(y) > sitesLater(s, y) - 1;
+/** Tear a building down to free its slot, or clear one district. Nothing comes back. */
 export function raze(y: Sys, k: Build): void {
-  if (k === 'fort') { y.bastion = 0; y.garr = Math.min(y.garr, garrCap(y)); } else if (k === 'works') y.works = 0;
+  if (y.queue) { y.queue = y.queue.filter(q => q.kind !== k); if (!y.queue.length) delete y.queue; }
+  if (k === 'fort') { y.bastion = 0; y.garr = Math.min(y.garr, garrCap(y)); } else if (k === 'works') y.works = Math.max(0, y.works - 1);
+  else if (k === 'city') y.city = Math.max(0, (y.city ?? 0) - 1);
   else if (k === 'base') y.depot = -1; else if (k === 'port') y.port = 0;
   else { y.extra = y.extra?.filter(x => x !== k); y.garr = Math.min(y.garr, garrCap(y)); }
-  if (y.job?.kind === k) y.job = null;
+  if (y.job?.kind === k && !isDistrict(k)) y.job = null;
 }
 
 // ---- Plans: say what a world is for, and it gets built when there is alloy to spare ----------
@@ -88,14 +204,14 @@ export function raze(y: Sys, k: Build): void {
 export const PLAN: Record<Exclude<Plan, ''>, { name: string; text: string; steps: Build[] }> = {
   fortress: { name: 'Fortress world', text: 'Gate, naval base and barracks, then walls as high as the ground allows.', steps: ['fort', 'fort', 'base', 'barracks', 'fort', 'fort', 'fort', 'fort'] },
   industry: { name: 'Industry world', text: 'Works, a foundry and a port, then a shipyard.', steps: ['works', 'works', 'foundry', 'works', 'port', 'works', 'yard'] },
-  hub: { name: 'Hub world', text: 'A port and a naval base with a gate to protect them, then an academy.', steps: ['port', 'base', 'fort', 'fort', 'works', 'works', 'academy'] },
+  hub: { name: 'Hub world', text: 'A port and a naval base with a gate to protect them, then an exchange and an academy.', steps: ['port', 'base', 'fort', 'fort', 'works', 'works', 'exchange', 'academy'] },
 };
 export const PLANS = Object.keys(PLAN) as Exclude<Plan, ''>[];
 /** The next thing a plan asks for ('' = done). */
 export function nextStep(s: State, y: Sys, plan: Plan): Build | '' {
   if (!plan) return '';
   const want: Partial<Record<Build, number>> = {}, full = used(y) >= sites(s, y);
-  for (const k of PLAN[plan].steps) { want[k] = (want[k] ?? 0) + 1; const n = levelOf(y, k); if (n < want[k]! && n < maxOf(y, k) && (n || !full)) return k; }
+  for (const k of PLAN[plan].steps) { want[k] = (want[k] ?? 0) + 1; const n = levelOf(y, k); if (n >= want[k]! || n >= maxOf(y, k)) continue; if (n || !full || isDistrict(k)) return k; if (levelOf(y, 'city') < BUILD.city.max) return 'city'; }
   return '';
 }
 /** What a world is good for if nobody has said: walls where they shut land off, a port where lanes meet, else works. */
@@ -127,13 +243,14 @@ export function worldTick(s: State): void {
     if (y.siege) continue;
     if (y.job) {
       if (--y.job.left > 0) continue;
-      const k = y.job.kind;
+      const k = y.job.kind, paid = y.job.paid, gov = s.chars[y.lord];
       finishBuild(y, k); y.job = null;
-      if (r.id === s.player) log(s, 'realm', `${y.name}: ${k === 'fort' ? `${FORT[y.bastion].name} finished` : `${BUILD[k].name} finished`}.`, true);
+      if (paid && alive(gov)) remember(s, gov, ruler(s, r), 10, `Paid for the ${nameOf(y, k).toLowerCase()} at ${y.name}`, 6);
+      if (r.id === s.player) log(s, 'realm', `${y.name}: ${nameOf(y, k)} finished.`, true);
     }
     if (day % 10 !== y.id % 10) continue;
     const lord = s.chars[y.lord], l = r.lords[y.lord];
-    if (l && alive(lord)) {
+    if (l && alive(lord) && !y.queue) {
       // Lords build out of their own purse, following your plan if you gave one.
       const k = nextStep(s, y, y.plan || styleOf(lord));
       if (k && (l.purse ?? 0) >= buildCost(y, k).alloy && !buildBlock(s, r, y, k, true)) {
@@ -142,8 +259,10 @@ export function worldTick(s: State): void {
       }
     }
   }
-  // Your own planned worlds, walls before anything else.
   const me = s.realms[s.player];
+  // What you lined up, in the order you did it, whichever world it is on.
+  if (me && !s.autopilot) for (const y of s.systems.filter(q => q.owner === me.id && q.queue && !q.job).sort((a, b) => a.queue![0].at - b.queue![0].at)) if (!nextInLine(s, me, y)) return;
+  // Your own planned worlds, walls before anything else.
   // Ships on order come before walls.
   if (day % 5 || s.autopilot || !me || me.orders.length || me.autoBuild?.worlds) return;
   const list = s.systems.filter(y => y.owner === me.id && !y.lord && selfBuilt(s, y) && !y.job && !y.occ).sort((a, b) => (a.plan === 'fortress' ? 0 : 1) - (b.plan === 'fortress' ? 0 : 1) || used(a) - used(b));
