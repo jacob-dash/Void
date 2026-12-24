@@ -1,5 +1,7 @@
 // Brings saves from the first version up to date. The old galaxy stays its old size.
 import { garrCap } from './worlds.ts';
+import { markHolds } from './gen.ts';
+import { giveClaim } from './claims.ts';
 import { newOath } from './vassals.ts';
 import { survey } from './trade.ts';
 import { YEAR, points, type Char, type Post, type State } from './core.ts';
@@ -9,7 +11,21 @@ export function migrate(s: State): State {
   if (s.v < 3) worlds(s);
   if (s.v < 4) oaths(s);
   if (s.v < 5) lanes(s);
+  if (s.v < 6) holds(s);
   return s;
+}
+/** Version 6: building slots, natural strongholds, militia. */
+function holds(s: State): void {
+  for (const y of s.systems) if (y.bastion > 4) y.hold = 'Iron ring';
+  markHolds(s, s.systems, new Set(Object.values(s.realms).map(r => r.seat)));
+  for (const y of s.systems) if (y.owner > 0 && !y.occ) y.garr = Math.min(garrCap(y), Math.max(y.garr, 100));
+  s.deals ??= [];
+  for (const r of Object.values(s.realms)) {
+    if (!r.alive || r.reaver) continue;
+    const boss = s.chars[r.ruler], sib = Object.values(s.chars).find(c => !c.died && c.id !== r.ruler && c.dyn === r.dyn && !!boss.father && c.father === boss.father);
+    if (sib) giveClaim(sib, r.id, s.day, `${sib.fem ? 'Sister' : 'Brother'} of ${boss.name}, a child of the last ruler`, r.id !== s.player && r.id % 3 === 0);
+  }
+  s.v = 6;
 }
 /** Version 5: trade roads, compacts of vassals, and drawing vassals into the realm. */
 function lanes(s: State): void {

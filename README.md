@@ -41,13 +41,15 @@ F1 for the list.
   `fronts.ts` is borders, deterrence and fleets on guard; `worlds.ts` is building,
   fortress worlds and sieges; `houses.ts` is installing houses; `vassals.ts` is oaths, loyalty and tribute;
   `compact.ts` is what happens above one oath: how many a crown can keep, integration, vassals banding together;
+  `law.ts` is institutions; `claims.ts` is claimants and wars for a throne; `school.ts` is what skills do and teaching;
+  `deals.ts` is treaties, guarantees, buying worlds, stirring trouble and sending a vassal to war;
   `trade.ts` is trade roads, tolls and shut gates;
   `auto.ts` is auto build for the player's realm;
   `minds.ts` is how a ruler's character shapes a war; `migrate.ts` brings old saves up to date.
 - `src/battle/` the battle: `sim/` (fixed step, headless), `render/` (WebGL2), `ui/`. Adapted from Voidline Armada.
   `setup.ts` turns a clash on the map into a battle; `finishBattle` in `dynasty/war.ts` takes the survivors back.
 - `src/ui/` the screens. `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use.
-  `land.ts` paints who owns the space between the systems. `yard.ts` is ordering ships, `crown.ts` is your realm's name and its vassals. `planet.ts` and `worldview.ts` are the screen of one world.
+  `land.ts` paints who owns the space between the systems. `yard.ts` is ordering ships, `crown.ts` is your realm's name, its vassals and institutions. `affairs.ts` is claims, deals, skills and the next generation. `planet.ts` and `worldview.ts` are the screen of one world.
   Panels are HTML strings with `data-act` buttons; the maps are canvases.
 
 Ship sizes and prices exist in both layers (`dynasty/core.ts` and `battle/sim/defs.ts`). A test fails if they differ.
@@ -63,6 +65,9 @@ node --experimental-strip-types scripts/walls.ts 30    the same war with and wit
 node --experimental-strip-types scripts/calibrate.ts   does the quick battle result match real battles?
 node --experimental-strip-types scripts/vassals.ts 5 40   many vassals, a few, or a few and integrating them
 node --experimental-strip-types scripts/blobs.ts 2000 2  one-class fleets (titans, dreadnoughts...) against mixed ones, corners included
+node --experimental-strip-types scripts/blobs.ts 2000 4 alloy   the same, for the same alloy instead of the same strength
+node --experimental-strip-types scripts/stacks.ts 2 40   how many enemy fleets, and how small, are inside a realm at war
+node --experimental-strip-types scripts/tree.ts 2 60   do claims, vassals of vassals and institutions come up by themselves?
 npm run autobuild                     what auto build does for a player who only answers battles
 npm run build                         typecheck and bundle
 ```

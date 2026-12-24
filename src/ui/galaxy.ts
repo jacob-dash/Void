@@ -4,7 +4,7 @@ import { JUMP, crown, enemiesOf, hostile, jumps, near, shipCount, supplyFrac, ty
 import { fleetPath } from '../dynasty/economy.ts';
 import { GUARD } from '../dynasty/fronts.ts';
 import { siegeDays } from '../dynasty/war.ts';
-import { gate, shields } from '../dynasty/worlds.ts';
+import { gate, shields, zoneOf } from '../dynasty/worlds.ts';
 import { Land, mix } from './land.ts';
 
 export const GOOD_COLOR: Record<Good | 'supply', string> = { food: '#8fbf7a', ore: '#c98f5f', fuel: '#6fb3c7', trade: '#e0c060', supply: '#f0ece4' };
@@ -91,6 +91,26 @@ export class GalaxyView {
 
     if (this.roads) this.trade(s, now);
 
+    // How far each fortress reaches: a broad band along the lanes it commands.
+    for (const g of s.systems) {
+      if (!gate(g)) continue;
+      const top = crown(s, g.owner), far = zoneOf(g);
+      c.strokeStyle = s.realms[g.owner].color; c.lineCap = 'round'; c.lineWidth = 15 * Math.max(0.45, Math.min(1.4, z)); c.globalAlpha = hostile(s, g.owner, s.player) ? 0.42 : top === crown(s, s.player) ? 0.3 : 0.16;
+      let ring = [g.id];
+      const seen = new Set(ring);
+      for (let i = 0; i < far; i++) {
+        const next: number[] = [];
+        for (const a of ring) for (const b of near(s, a)) {
+          const o = s.systems[b].owner;
+          if (seen.has(b) || (o > 0 && crown(s, o) !== top)) continue;
+          seen.add(b); next.push(b);
+          c.beginPath(); c.moveTo(this.sx(s.systems[a].x), this.sy(s.systems[a].y)); c.lineTo(this.sx(s.systems[b].x), this.sy(s.systems[b].y)); c.stroke();
+        }
+        ring = next;
+      }
+      c.globalAlpha = 1; c.lineCap = 'butt';
+    }
+
     // Gates: a bar across every lane they close.
     for (const y of s.systems) {
       if (!gate(y)) continue;
@@ -167,6 +187,12 @@ export class GalaxyView {
         c.strokeStyle = r?.color ?? '#8a847a'; c.lineWidth = Math.max(1.4, 3 * Math.min(1.2, z)); c.globalAlpha = y.garr > 0 ? 1 : 0.35;
         for (let i = 0; i < y.bastion; i++) { const at = -Math.PI / 2 + i * a; c.beginPath(); c.moveTo(px + Math.cos(at + 0.1) * q, py + Math.sin(at + 0.1) * q); c.lineTo(px + Math.cos(at + a - 0.1) * q, py + Math.sin(at + a - 0.1) * q); c.stroke(); }
         c.globalAlpha = 1;
+      }
+      if (y.hold && z > 0.3) {
+        // A small mountain: ground that can carry the greatest walls.
+        const q = 6 * Math.max(0.7, Math.min(1.3, z)), mx = px - size - q - 3, my = py - size + 1;
+        c.fillStyle = '#d9b48a'; c.strokeStyle = 'rgba(18,17,15,.9)'; c.lineWidth = 2;
+        c.beginPath(); c.moveTo(mx - q, my + q * 0.7); c.lineTo(mx - q * 0.2, my - q); c.lineTo(mx + q * 0.3, my - q * 0.2); c.lineTo(mx + q * 0.6, my - q * 0.6); c.lineTo(mx + q * 1.2, my + q * 0.7); c.closePath(); c.stroke(); c.fill();
       }
       if (y.port) { c.fillStyle = '#e0c060'; c.fillRect(px - size - 6, py + 2, 5, 5); }
       if (y.owner === s.player && z > 0.4 && !gate(y) && y.plan !== 'fortress' && shields(s, s.player, y.id).length > 1) {

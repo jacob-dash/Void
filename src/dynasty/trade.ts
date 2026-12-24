@@ -13,7 +13,10 @@ const BLOCKED = 40;
 const ROAD = 0.07;
 
 const market = (s: State, y: Sys) => y.owner > 0 && !y.occ && !s.realms[y.owner].reaver && (y.port > 0 || s.realms[y.owner].seat === y.id);
-const friend = (s: State, a: number, b: number) => a === b || allied(s, a, b);
+const treaty = (s: State, a: number, b: number) => !!s.deals?.some(d => d.kind === 'trade' && ((d.a === a && d.b === b) || (d.a === b && d.b === a)));
+const friend = (s: State, a: number, b: number) => a === b || allied(s, a, b) || treaty(s, a, b);
+/** What a treaty makes of every road between the two. */
+export const TREATY = 1.4;
 
 /** Does whoever holds this world control what passes through? */
 export const controls = (y: Sys) => y.owner > 0 && !y.occ && (gate(y) || y.port > 0);
@@ -62,7 +65,7 @@ export function survey(s: State): void {
         continue;
       }
       // The long way round costs both ends, and they know who sent them on it.
-      let left = v * ROAD * Math.min(1, (jumps(s, a.id, b.id) + 1) / path.length);
+      let left = v * ROAD * (treaty(s, a.owner, b.owner) ? TREATY : 1) * Math.min(1, (jumps(s, a.id, b.id) + 1) / path.length);
       if (closed) {
         strict = false;
         for (const id of route(s, a.id, b.id, cost)?.slice(0, -1) ?? []) {

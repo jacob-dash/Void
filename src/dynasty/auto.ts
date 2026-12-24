@@ -1,13 +1,14 @@
 // Auto build for the player's realm: worlds, ships and station rooms, each switched on by itself.
 // It does nothing the player could not do by hand, at the same prices, and always leaves a reserve.
 
-import { CLS_NAME, WING_COST, direct, enemiesOf, grip, held, log, near, type AutoBuild, type Module, type Plan, type Realm, type State, type Sys } from './core.ts';
+import { CLS_NAME, TITAN, WING_COST, direct, enemiesOf, fullName, grip, held, log, near, type Module, type Plan, type Realm, type State, type Sys } from './core.ts';
 import { haulersNeeded, queueWing, storeCap, wingPrice } from './economy.ts';
 import { wantedClass } from './gen.ts';
+import { appoint } from './politics.ts';
 import { GRID_H, GRID_W, MODS, aboard, beds, berths, canPlace, doneMods, output, power, touching } from './station.ts';
 import { BUILD, FORT, RESERVE, buildBlock, buildCost, nextStep, shields, startBuild } from './worlds.ts';
 
-export type Kind = keyof AutoBuild;
+export type Kind = 'worlds' | 'ships' | 'rooms';
 export const KINDS: Kind[] = ['worlds', 'ships', 'rooms'];
 /** What it leaves in the store. */
 export const KEEP = { alloy: RESERVE, credits: 30 };
@@ -21,7 +22,7 @@ const idle = (text: string): Step => ({ text, alloy: 0, credits: 0 });
 /** What a world is good for if the player has not said: walls where they shut land off, a port where lanes meet, else works. */
 export function purpose(s: State, y: Sys): Exclude<Plan, ''> {
   if (y.plan) return y.plan;
-  return y.id !== s.realms[y.owner]?.seat && shields(s, y.owner, y.id).length > 1 ? 'fortress' : near(s, y.id).length >= 4 ? 'hub' : 'industry';
+  return y.id !== s.realms[y.owner]?.seat && shields(s, y.owner, y.id).length > (y.hold ? 0 : 1) ? 'fortress' : near(s, y.id).length >= 4 ? 'hub' : 'industry';
 }
 function worldStep(s: State, r: Realm): Step {
   let best: { y: Sys; k: NonNullable<ReturnType<typeof nextStep>>; v: number } | null = null, busy = 0;
@@ -62,7 +63,9 @@ function shipStep(s: State, r: Realm): Step {
   if (room < 110) return idle('Big enough for a realm this size');
   if (r.queue.length) return idle(`A ${CLS_NAME[r.queue[0].cls].toLowerCase()} wing is in the yard`);
   if (r.food < 25 || r.fuel < 25) return idle('Waiting for food and fuel to feed more ships');
-  const c = wantedClass(r.doctrine, w, room);
+  let c = wantedClass(r.doctrine, w, room);
+  // It never saves up for a titan. That is a decision for you, or for full stores.
+  if (c === TITAN) { const p = wingPrice(s, r, c); if (r.alloy < p.alloy + KEEP.alloy || r.credits < p.credits + 200) c = wantedClass(r.doctrine, w, Math.min(room, WING_COST[TITAN] - 1)); }
   return { text: `${CLS_NAME[c]} wing`, ...pick(wingPrice(s, r, c)), start: () => queueWing(s, r, c) };
 }
 
@@ -139,6 +142,11 @@ export function order(s: State, r: Realm): Kind[] {
 }
 export function autoTick(s: State): void {
   const r = s.realms[s.player], on = r?.autoBuild;
+  // Worlds past what you can run yourself find a governor alone.
+  if (r?.alive && !s.autopilot && on?.lords !== false && Math.floor(s.day) % 10 === 4) {
+    const a = appoint(s, r);
+    if (a) log(s, 'realm', `${fullName(s, s.chars[a.who])} is sent to govern ${s.systems[a.sys].name}.`, true);
+  }
   if (!on || s.autopilot || !r.alive || Math.floor(s.day) % 3) return;
   for (const k of order(s, r)) {
     if (!on[k]) continue;

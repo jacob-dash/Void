@@ -1,7 +1,7 @@
 // Diplomacy: every other house, the ones that matter most first. Your own people are on the Court screen.
 
 import {
-  POSTS, age, allied, enemiesOf, fullName, held, hostile, isRuler, jumps, me, neighbours, pact, realmList, realmPower, ruler, seatOf, type Motive, type Realm, type State,
+  POSTS, age, allied, enemiesOf, fullName, held, hostile, isRuler, jumps, me, neighbours, pact, realmList, realmPower, ruler, seatOf, serves, type Motive, type Realm, type State,
 } from '../dynasty/core.ts';
 import { callCoalition, coalitionBlock, coalitionList, coalitionOffer } from '../dynasty/actions.ts';
 import { exposed, front } from '../dynasty/fronts.ts';
@@ -10,6 +10,9 @@ import { court, opinion, sum } from '../dynasty/people.ts';
 import { warWish } from '../dynasty/politics.ts';
 import { nature, natureName, natureText } from '../dynasty/minds.ts';
 import { G, acts, btn, esc, fig, link, n0, open, realmDot, signed, tip, tone, many, whyList } from './ctx.ts';
+import { LAWS, tier } from '../dynasty/law.ts';
+import { dealsOf } from '../dynasty/deals.ts';
+import { claimList } from './affairs.ts';
 import { frontTag } from './panels.ts';
 import { card, ours } from './people.ts';
 import { charFace } from './portrait.ts';
@@ -24,12 +27,12 @@ function houses(s: State): string {
   const boss = ruler(s, me(s)), close = new Set(neighbours(s, s.player));
   const tied = (r: Realm) => hostile(s, r.id, s.player) || allied(s, r.id, s.player);
   const list = realmList(s).filter(r => r.id !== s.player && (G.near === 'near' ? close.has(r.id) || tied(r) : G.near === 'tied' ? tied(r) : true));
-  const rank = (r: Realm) => (r.liege === s.player ? -1 : hostile(s, r.id, s.player) ? 0 : close.has(r.id) ? 1 : 2);
+  const rank = (r: Realm) => (serves(s, r.id, s.player) ? -1 : hostile(s, r.id, s.player) ? 0 : close.has(r.id) ? 1 : 2);
   return `<div class="row" style="margin-bottom:10px">${(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map(k => btn(FILTERS[k], 'near', k, { cls: `mini ${G.near === k ? 'on' : ''}` })).join('')}</div>
   ${s.league ? `<div class="alert ${s.league.target === s.player ? 'bad' : 'info'}" data-act="league" style="margin-bottom:8px">${leagueName(s)}: ${s.league.members.length} houses</div>` : ''}
   ${list.sort((a, b) => rank(a) - rank(b) || held(s, b.id).length - held(s, a.id).length).map(r => {
     const b = ruler(s, r), v = opinion(s, b, boss);
-    const tag = hostile(s, r.id, s.player) ? '<span class="tag bad">at war</span>' : r.liege === s.player ? '<span class="tag ok">your vassal</span>' : allied(s, r.id, s.player) ? '<span class="tag ok">pact</span>'
+    const tag = hostile(s, r.id, s.player) ? '<span class="tag bad">at war</span>' : r.liege === s.player ? '<span class="tag ok">your vassal</span>' : serves(s, r.id, s.player) ? '<span class="tag ok">under your crown</span>' : allied(s, r.id, s.player) ? '<span class="tag ok">pact</span>'
       : s.league?.target === s.player && s.league.members.includes(r.id) ? '<span class="tag warn">League</span>' : close.has(r.id) ? '' : `<small class="dim">${jumps(s, me(s).seat, r.seat)} jumps away</small>`;
     return `<div class="house ${G.realm === r.id ? 'on' : ''}" data-act="realm" data-a="${r.id}">${charFace(s, b, 50)}<div class="grow"><div class="row between"><b>${realmDot(r)}</b><b class="${tone(v)}"${tip('What their ruler thinks of you')}>${signed(v)}</b></div><small>${r.liege && r.liege !== s.player ? `Vassal of ${esc(s.realms[r.liege].name)}` : `${esc(b.name)}, wants ${WANTS[b.motive]}`}</small><div class="row between"><small class="dim">${many(held(s, r.id).length, 'system')}, fleet ${n0(realmPower(s, r.id))}</small>${tag}</div></div></div>`;
   }).join('') || '<small>Nobody here.</small>'}`;
@@ -37,22 +40,24 @@ function houses(s: State): string {
 
 function overview(s: State, r: Realm): string {
   const b = ruler(s, r), f = front(s, s.player, r.id), wish = warWish(s, r, me(s));
+  const promises = dealsOf(s, r.id).map(d => { const o = s.realms[d.a === r.id ? d.b : d.a]; return `${d.kind === 'trade' ? 'trades with' : d.a === r.id ? 'guards' : 'guarded by'} ${realmDot(o, s.dyns[o.dyn].name)}`; });
   const friends = realmList(s).filter(o => o.id !== r.id && pact(s, o.id, r.id)), sworn = realmList(s).filter(o => o.liege === r.id), mind = nature(s, r), foes = enemiesOf(s, r.id).map(x => s.realms[x]);
   const mood = neighbours(s, r.id).filter(x => x !== s.player).map(x => s.realms[x]).map(o => ({ o, v: opinion(s, b, ruler(s, o)) })).sort((x, y) => x.v - y.v);
   const order = (c: { id: number; dyn: number }) => (c.id === r.ruler ? 0 : r.lords[c.id] ? 1 : c.dyn === r.dyn ? 2 : 3);
   const people = court(s, r.id).filter(c => s.day - c.born >= 14 * 120).sort((x, y) => order(x) - order(y)).slice(0, 18);
   const kv = (k: string, v: string, t = '') => `<div class="kv"${tip(t)}><span>${k}</span><span>${v}</span></div>`;
   const say = wish < -50 ? '<span class="ok">Not while this holds</span>' : wish > 1.6 ? '<b class="bad">They are thinking about it</b>' : wish > 0.6 ? '<span class="warn">If it got easier</span>' : '<span class="ok">Not now</span>';
-  return `<h2>${realmDot(r)}</h2>
-  <div class="wrap">${kv('Holds', `<b>${many(held(s, r.id).length, 'system')}, ${many(Object.keys(r.lords).length, 'lord')}</b>`)}${kv('Fleet', `<b>${n0(realmPower(s, r.id))}</b> <small>against your ${n0(realmPower(s, s.player))}</small>`)}${kv('Fights as', DOCTRINE[r.doctrine]?.name ?? '')}${kv('War weariness', n0(r.weary))}
-  ${r.liege ? kv('Vassal of', realmDot(s.realms[r.liege]), 'A realm of its own that pays tribute and fights beside its liege. Attack one and you face both.') : ''}${sworn.length ? kv('Vassals', sworn.map(o => `<a style="cursor:pointer" data-act="realm" data-a="${o.id}">${realmDot(o, o.name.replace(/^House /, ''))}</a>`).join(' ')) : ''}${kv('Pacts', friends.map(o => realmDot(o, s.dyns[o.dyn].name)).join(' ') || 'none')}${kv('At war with', foes.map(o => realmDot(o, s.dyns[o.dyn].name)).join(' ') || 'nobody')}</div>
+  return `<h2>${realmDot(r)}</h2><small>${tier(s, r)}${!r.liege && r.law?.level ? `, ${LAWS[r.law.level].name}` : ''}</small>
+  <div class="wrap">${kv('Holds', `<b>${many(held(s, r.id).length, 'system')}, ${many(Object.keys(r.lords).length, 'governor')}</b>`)}${kv('Fleet', `<b>${n0(realmPower(s, r.id))}</b> <small>against your ${n0(realmPower(s, s.player))}</small>`)}${kv('Fights as', DOCTRINE[r.doctrine]?.name ?? '')}${kv('War weariness', n0(r.weary))}
+  ${r.liege ? kv('Vassal of', realmDot(s.realms[r.liege]), 'A realm of its own that pays tribute and fights beside its liege. Attack one and you face both.') : ''}${sworn.length ? kv('Vassals', sworn.map(o => `<a style="cursor:pointer" data-act="realm" data-a="${o.id}">${realmDot(o, o.name.replace(/^House /, ''))}</a>`).join(' ')) : ''}${promises.length ? kv('Deals', promises.join('<br>')) : ''}${kv('Pacts', friends.map(o => realmDot(o, s.dyns[o.dyn].name)).join(' ') || 'none')}${kv('At war with', foes.map(o => realmDot(o, s.dyns[o.dyn].name)).join(' ') || 'nobody')}</div>
   <h3>${esc(b.name)} at war</h3><div class="kv wrap"><b class="${mind.blind ? 'bad' : mind.care > 0.25 ? 'ok' : ''}">${natureName(mind)}</b><small>${mind.why.join(', ')}</small></div><p class="soft">${natureText(s, r, mind)}</p>
-  ${r.liege === s.player ? `<div class="row wrap">${btn('Show on the map', 'sys', r.seat)}</div>` : f.sys.length ? `<h3>Your shared border</h3>${kv('Your strength there', `<b>${n0(f.cover)}</b> ${frontTag(f)}`, 'Fleets within three jumps count in full. What is further away counts for little, because it would arrive too late.')}${kv('All of their strength', `<b>${n0(f.threat)}</b>`)}${kv('How much of it is near you', `<b>${n0(100 - exposed(s, r.id, s.player) * 100)}%</b>`)}
+  ${serves(s, r.id, s.player) ? `<div class="row wrap">${btn('Show on the map', 'sys', r.seat)}</div>` : f.sys.length ? `<h3>Your shared border</h3>${kv('Your strength there', `<b>${n0(f.cover)}</b> ${frontTag(f)}`, 'Fleets within three jumps count in full. What is further away counts for little, because it would arrive too late.')}${kv('All of their strength', `<b>${n0(f.threat)}</b>`)}${kv('How much of it is near you', `<b>${n0(100 - exposed(s, r.id, s.player) * 100)}%</b>`)}
   ${kv('Would they attack you?', say, 'They weigh their strength against what they can see on your border, what they think of you, and what they want.')}
   <div class="row wrap">${btn('Show the border', 'sys', f.key)}</div>` : `<div class="row wrap">${btn('Show on the map', 'sys', r.seat)}</div>`}
   ${mood.length ? `<h3>What ${esc(b.name)} thinks of the others</h3>${mood.slice(0, 5).map(({ o, v }) => `<div class="kv"><a style="cursor:pointer" data-act="realm" data-a="${o.id}">${realmDot(o)}</a><b class="${tone(v)}">${signed(v)}</b></div>`).join('')}` : ''}
+  ${claimList(s, r)}
   <h3>Their court</h3><div class="gen" style="justify-content:flex-start">${people.map(c => {
-    const p = seatOf(r, c.id), what = isRuler(s, c) ? 'ruler' : p ? POSTS[p].name : r.lords[c.id] ? 'lord' : c.heldBy ? 'held' : !c.spouse && c.dyn === r.dyn ? 'single' : '';
+    const p = seatOf(r, c.id), what = isRuler(s, c) ? 'ruler' : p ? POSTS[p].name : r.lords[c.id] ? 'governor' : c.heldBy ? 'held' : !c.spouse && c.dyn === r.dyn ? 'single' : '';
     return `<div class="person ${G.them === c.id ? 'on' : ''}" data-act="who" data-a="${c.id}">${charFace(s, c, 50)}<b>${esc(c.name)}</b><small class="dim">${age(s, c)}${what ? `, ${what}` : ''}</small></div>`;
   }).join('')}</div>`;
 }

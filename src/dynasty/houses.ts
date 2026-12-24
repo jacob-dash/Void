@@ -9,6 +9,7 @@ import { release } from './war.ts';
 import { bind, makeVassal } from './vassals.ts';
 import type { Offer } from './actions.ts';
 import { grant } from './politics.ts';
+import { PROMISE, claimOn, thrownOut } from './claims.ts';
 
 export const NEW_HOUSE = 60;
 type Style = Exclude<Plan, ''>;
@@ -102,13 +103,14 @@ export const setFree = (s: State, id: number): Realm | null => (freeBlock(s, id)
 export function pretenders(s: State, loser: Realm): Char[] {
   const r = me(s), boss = ruler(s, r);
   const ok = (c: Char) => adult(s, c) && !c.died && !isRuler(s, c) && !isLord(s, c) && c.spouse !== r.ruler && !(s.chars[c.spouse] && (isLord(s, s.chars[c.spouse]) || isRuler(s, s.chars[c.spouse])));
+  const born = Object.values(s.chars).filter(c => ok(c) && claimOn(c, loser.id) && (c.realm === r.id || c.heldBy === r.id));
   const theirs = court(s, loser.id).filter(c => ok(c) && c.dyn === loser.dyn && (!c.heldBy || c.heldBy === r.id) && opinion(s, c, boss) > -10);
   const ours = court(s, r.id).filter(c => ok(c) && !c.heldBy);
-  const v = (c: Char) => (c.dyn === loser.dyn ? 20 : c.dyn === r.dyn ? 12 : 0) + opinion(s, c, boss) * 0.3 + c.skills.charm + c.skills.steward;
-  return [...new Set([...theirs, ...ours])].sort((a, b) => v(b) - v(a)).slice(0, 8);
+  const v = (c: Char) => (claimOn(c, loser.id) ? 40 : 0) + (c.dyn === loser.dyn ? 20 : c.dyn === r.dyn ? 12 : 0) + opinion(s, c, boss) * 0.3 + c.skills.charm + c.skills.steward;
+  return [...new Set([...born, ...theirs, ...ours])].sort((a, b) => v(b) - v(a)).slice(0, 8);
 }
 /** The winner's candidate takes the loser's chair and rules as a vassal; the old ruler is led away. */
-export function installRuler(s: State, lr: Realm, wr: Realm, c: Char): void {
+export function installRuler(s: State, lr: Realm, wr: Realm, c: Char, full = 1): void {
   const old = ruler(s, lr), boss = ruler(s, wr), own = c.dyn === lr.dyn, seat = s.systems[lr.seat].name;
   if (c.heldBy) release(s, c);
   const party = [c, s.chars[c.spouse], ...children(s, c).filter(k => !adult(s, k))].filter(x => x && !x.died && !isLord(s, x) && !isRuler(s, x));
@@ -121,7 +123,9 @@ export function installRuler(s: State, lr: Realm, wr: Realm, c: Char): void {
     lr.dyn = d; lr.name = `House ${s.dyns[d].name}`;
   }
   relieve(s, old.id);
-  lr.ruler = c.id; lr.heir = 0;
+  lr.ruler = c.id; lr.heir = 0; lr.reign = s.day;
+  c.claims = c.claims?.filter(x => x.realm !== lr.id);
+  thrownOut(s, lr, old);
   old.heldBy = wr.id;
   remember(s, old, boss, -50, 'Took my chair and gave it away', 25, true);
   remember(s, c, boss, 50, 'Put me in this chair', 30, true);
@@ -130,6 +134,7 @@ export function installRuler(s: State, lr: Realm, wr: Realm, c: Char): void {
     remember(s, s.chars[id], c, -12, 'Was put over us by strangers', 12);
   }
   bind(s, lr, wr);
+  if (lr.oath) { const p = PROMISE[full]; lr.oath.tax = p.tax; lr.oath.duty = p.duty; lr.oath.wars ||= p.wars; }
   wr.renown += 6;
   log(s, 'realm', `${wr.name} puts ${fullName(s, c)} in the chair at ${seat}. ${fullName(s, old)} is led away.`, wr.id === s.player || lr.id === s.player);
 }

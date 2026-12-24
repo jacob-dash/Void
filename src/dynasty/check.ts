@@ -1,6 +1,7 @@
 // Things that must always be true of a state. Used by the tests and long runs.
-import { JUMP, adult, crown, near, seatOf, shipCount, type State } from './core.ts';
-import { garrCap, sites, used } from './worlds.ts';
+import { JUMP, adult, crown, near, rank, seatOf, shipCount, type State } from './core.ts';
+import { DEEPEST } from './vassals.ts';
+import { garrCap, used } from './worlds.ts';
 
 export function problems(s: State): string[] {
   const out: string[] = [];
@@ -14,7 +15,7 @@ export function problems(s: State): string[] {
     num(y.pile, `${y.name} pile`); num(y.garr, `${y.name} garrison`);
     if (y.garr > garrCap(y) + 1) bad(`${y.name} has more garrison than walls`);
     if (y.occ && y.garr) bad(`${y.name} is occupied but still has a garrison`);
-    if (y.owner > 0 && used(y) > sites(s, y) + 7) bad(`${y.name} is overbuilt`);
+    if (y.owner > 0 && used(y) > 6) bad(`${y.name} is overbuilt`);
   }
   for (const r of Object.values(s.realms)) {
     if (!r.alive || r.reaver) continue;
@@ -43,7 +44,7 @@ export function problems(s: State): string[] {
   if (!s.battle && s.fleets.some(f => f.fort)) bad('a garrison was left in the field');
   for (const r of Object.values(s.realms)) if (r.alive) {
     if (r.liege && !s.realms[r.liege]?.alive) bad(`${r.name} serves a dead liege`);
-    if (r.liege && s.realms[r.liege]?.liege) bad(`${r.name} serves a vassal`);
+    if (rank(s, r.id) > DEEPEST) bad(`${r.name} hangs too deep in the tree`);
     if (!!r.liege !== !!r.oath) bad(`${r.name} has an oath without a liege, or the other way round`);
     if (r.oath) { num(r.oath.plot, 'oath plot'); num(r.oath.merge, 'merge'); num(r.oath.dues, 'dues'); }
     if (r.bloc && (r.liege || r.bloc.members.length < 2 || !r.bloc.members.includes(r.bloc.leader))) bad(`${r.name} has a broken compact`);

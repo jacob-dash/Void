@@ -72,6 +72,21 @@ Measured with bots, not people: over 60 years a realm that keeps one stack holds
 the same realm with several fleets. If the main fleet dies mid-war, four years later the one-stack realm is at 83% of its
 strength and the other is back to 100% (`scripts/lostfleet.ts`, 40 galaxies). No realm was destroyed in either case.
 
+## Fortresses hold ground
+Walls used to close one system, and everything around it could still be walked into. Now a fortress works as it does in EU4:
+
+- **Zone.** From stage two (Gate) every world of its side one jump around is under its guns, two jumps from stage five. An enemy
+  fleet in there can go on to the fortress or back the way it came. It cannot go past, and it cannot take those worlds until the
+  fortress is broken. The map shades the reach of every fortress that stands.
+- **Militia.** An open world has 100 strength of its own. A fleet weaker than that is stopped and shot to pieces, so slivers do not
+  roam the back country.
+- **No swarm of little stacks.** Governors' and vassals' ships called to a war ride as one host. A fleet beaten down below 150
+  strength is finished: the survivors go home and half their alloy comes back.
+- **Break it and everything behind it is open.** An occupied world whose occupier has gone is taken back by its own people.
+
+Measured (`scripts/stacks.ts 2 40`, two galaxies, 40 years), enemy fleets inside a realm at war on an average day: 0.64 before, 0.23
+now. Of those under 200 strength: 0.14 before, 0.03 now. The most at once: 6 before, 3 now.
+
 ## Meeting on a lane
 
 A lane takes six days, so most fleets are between systems most of the time. Enemies on the same lane fight where they meet,
@@ -83,34 +98,25 @@ Two fleets that each go where the other one was can still dance around each othe
 the first system on the prey's way that it can reach first, moves a quarter faster, and tires its crews doing it. Other houses
 hunt fleets that move about in their own space.
 
-## Getting a fleet back
+## Worlds, slots and walls
 
-After a loss the map says so, and one button orders everything you lost. Nothing in that dialog is greyed out for want of
-alloy: wings go on order and are paid for one by one as alloy and credits come in. No shipyard means slower, by hand. Nobody
-to spare means a hired crew for a little more money. While ships are on order, fortress plans leave the alloy alone.
+Right click a world to open it. A world has **building slots**: six at home, elsewhere two and one more for each point of richness (up to five).
+One building takes one slot, stays there and is improved where it stands. Clearing it gives nothing back. So a world is a choice.
 
-Measured on four new games with the whole fleet gone on day three and nobody playing: 45 to 60% of the strength is back after
-30 days, and all of it after 110 to 200 (a year is 120 days). The slowest run seen took 287, held up by ore and credits.
-
-## Worlds and walls
-
-Right click a world to open it. Everything built there is visible, and there is only so much room (home 12 places, other
-worlds 7 to 9), so a world becomes *something*: a fortress, an industry world or a hub. Pick one and it builds itself when
-there is alloy to spare, or build by hand. Lords build too, from their own purse and to their own taste.
-
-- **Regions.** The map is made of regions of about eight systems with few lanes between them, and houses settle region by
-  region. The crossings between them are chokepoints. The map marks the ones where a gate would put several of your worlds
-  out of a neighbour's easy reach.
-- **A fortress has six stages**, each with something new: garrison, gate (closes the lanes: enemies must stop there), gun
-  line (covers retreats within two jumps), minefields (8% of every arriving fleet), citadel, Great Wall.
+- **Eight buildings:** fortress, works (more yield, four levels), naval base (supply and rest), port (haulers and trade), foundry (alloy on the
+  spot, no haulers), shipyard (all wings build faster), barracks (a larger garrison that recovers faster) and academy (your people learn faster).
+- **Natural strongholds.** About one world per region, on the lanes that lead out of it, has ground made for a wall: a black reef, a ring of debris and
+  so on. The map marks them with a small mountain. Only there can a fortress reach the last two stages, and it holds a fifth more.
+  Everywhere else it ends at stage four.
+- **Six stages:** watch post, gate (zone), gun line (covers retreats within two jumps), minefields (8% of every arriving fleet), citadel
+  (reaches two jumps), Great Wall (besiegers lose half as much again, every day). Garrison by stage: 200, 600, 1100, 1900, 3000, 4500.
 - **A siege is a price.** Nothing falls while its garrison stands. Garrison and besiegers grind each other down every day, the
-  losses count in the war score, and you see the forecast before anyone commits. A full wall holds 4500 strength and takes
-  about twice that to break. When it does fall it loses a stage.
-- **A wall is not a fleet.** It holds one road, cannot attack, and is judged that way by your neighbours.
+  losses count in the war score, and you see the forecast before anyone commits. When a wall falls it loses a stage.
+- **A wall is not a fleet.** It holds ground, cannot attack, and is judged that way by your neighbours.
+- **Plans** (fortress, industry, hub) still build a world by themselves when there is alloy to spare. Governors build too, from their own purse.
 
-Measured with bots (`scripts/walls.ts`, 22 galaxies, year ten, 80% of the fleet gone, a neighbour attacks): the crossing fell
-in 50% of the wars without a wall, 9% with a gate, never with stage four or six. The other houses mostly judge
-a high wall right and stay away from it early on; long sieges come later, when fleets have grown.
+Measured with bots (`scripts/walls.ts 24`: year ten, 80% of the fleet gone, a neighbour attacks; 24 galaxies gave only nine such wars, so read it as a
+direction): the crossing fell in 33% of the wars without a wall, 11% with a gate, never with stage four or six.
 
 ## Auto build
 
@@ -119,11 +125,14 @@ leaves 40 alloy and 30 credits, and waits while the player has ships on order. P
 other worlds get walls where a gate would shut land off, a port where four or more lanes meet, works everywhere else. It saves for
 one thing at a time: ships first when the fleet is thin or there is a war, otherwise rooms, worlds, then ships.
 
+Two more switches are on Court. **Appoint governors by itself**: when you hold more worlds than you can run, the farthest goes to a content
+governor next door or to the best person free. **Find teachers by itself**: once a year, for everyone of the family who is learning nothing.
+
 ## Installing houses
 
-- On any world you run: a new family raised from nothing, your own relatives, officers, lords you already have, prisoners
+- On any world you run: a new family raised from nothing, your own relatives, officers, governors you already have, prisoners
   who will turn, or relatives of other rulers. You see who builds what before you choose.
-- You choose what they become. A **vassal** is a realm of its own under your crown. A **lord** runs the world, but it stays yours.
+- You choose what they become. A **vassal** is a realm of its own under your crown. A **governor** runs the world, but it stays yours.
 - Giving away a world gives away what it makes: they pay in credits. The dialog warns when it is your main source of something.
 
 ## Your crown and its vassals
@@ -133,35 +142,92 @@ keep their own name and colour inside that border.
 
 - **They are really their own.** A vassal builds, orders ships, marries, keeps a court and leads their own fleet. You can ask for
   a plan or pay for a building there, no more.
-- **The oath has three terms:** how much tribute, whether they fight when you are attacked, always or never, and whether they may
+- **The oath has three terms:** how much tribute (12, 26 or 42%), whether they fight when you are attacked, always or never, and whether they may
   start wars of their own. Every term moves their loyalty, and the card lists each reason.
 - **An unhappy vassal** starts looking for a way out, comes to you with a demand, and leaves if refused, as a war if need be. Kept
   happy, they send ships and come to your wars.
-- **Ways to get one:** install a house, raise a lord, make a beaten ruler kneel at the peace table, or ask a friendly small house.
+- **Ways to get one:** install a house, raise a governor, make a beaten ruler kneel, put a claimant on a throne, or ask a friendly small house.
 - **Attack a vassal and you face the liege.** That holds for everybody, so look at who stands behind a small house.
-- A relative on a throne founds a branch: same name, own line, own interests.
 
-## Many vassals, or one realm
+## The tree: vassals of vassals
 
-Vassals are the quick way to grow and integrating them is the way to keep it. Neither is right all the time.
+- **What a vassal wins is theirs.** Your vassal beats a house and makes it kneel: it becomes *their* vassal, inside your crown. You can
+  send one against a target (Urge to war), or hand one vassal down to another, which frees one of your oaths.
+- **It ends at the second step.** Crown, kingdom, house. The lowest rank cannot hold vassals. If a crown with a tree of its own kneels to you,
+  what would hang too deep moves up.
+- **When a kingdom loses its grip,** its own vassals stop listening. They come up to you, or go free.
+- A kingdom may hold one vassal at first, and up to four as your institutions grow.
 
-- **A crown can keep a few oaths.** Two, plus the ruler's charm, an envoy, and one more for every five worlds of your own. Every oath past
-  that makes all vassals 12 less loyal and loses a tenth of all tribute. The way to hold more vassals is a bigger realm of your own.
-- **Strong vassals are listened to.** Above 35% of your strength they start holding tribute back, so they arm on purpose. Weak ones get integrated.
+## Institutions
+
+A new crown is a heap of personal oaths. Institutions make it a realm people believe in, in four steps you found one after another:
+Court of Oaths, Common Law, Great Council, Legitimate Realm.
+
+- They grow a little every month while vassals are content, faster with a charming ruler and an envoy. Unhappy vassals, broken oaths and heavy
+  hands set them back, and a step can be lost.
+- Each step makes every vassal 7 more loyal, softens the shock of a new ruler by 18%, and lets kingdoms under you hold more. Two of them give you one more oath.
+
+## Governors, vassals, or one realm
+
+Handing worlds to governors used to be the best answer to everything. Now each of the three has its place.
+
+- **Governors have a limit.** A ruler can keep an eye on 5 governed worlds plus half their steward skill, more with a good steward on the council. Past
+  that, governed worlds bring in less and governors plot more. It is the step for worlds near home, and it runs by itself.
+- **Vassals need nobody's attention.** They do not count against that limit, run and defend their own land, and can grow by themselves.
+- **A crown can keep a few oaths.** Two, plus the ruler's charm, an envoy, institutions, and one more for every five worlds of your own. Every oath past
+  that makes all vassals 12 less loyal and loses a tenth of all tribute. Vassals of vassals are not counted.
+- **Strong vassals are listened to.** Above 35% of your strength they start holding tribute back, so they arm on purpose.
 - **Integration.** After two years, with some loyalty and land that touches yours, you can draw a vassal in. It takes about five years and
-  credits; a good steward and family ties make it faster. They stay as a lord, their best fleet becomes yours, and the oath is free again. A big realm can draw in several at once.
+  credits; a good steward and family ties make it faster. They stay as a governor, their best fleet becomes yours, and the oath is free again.
   The other vassals watch, and trust you less for some years.
 - **A realm in one piece is a market.** Every joined-up world of your own past the sixth adds 1.2% to all of them, up to 36%. Vassals do not count.
 - **Compacts.** Unhappy vassals find each other, choose a leader, and wait until they are strong enough. Then they ask for a charter (light tribute, help
   only when you are attacked, wars of their own, nobody integrated for eight years, and no new compact in that time). Sign, buy the leader off so that the others never trust them again, or refuse and fight them all.
 
-Measured with bots (`scripts/vassals.ts 6 40`: six galaxies, 40 years, a neighbour is handed over as a vassal every year for the first 28):
+Measured with bots (`scripts/vassals.ts 4 40`: four galaxies, 40 years, a neighbour is handed over as a vassal every year for the first 28):
 
 | How the crown treats its vassals | Own worlds | Own fleet | Vassals, most and at the end | Fleet with vassals |
 |---|---|---|---|---|
-| Takes every one it can get | 13.8 | 4952 | 10.5, then 5.5 | 20349 |
-| Keeps as many as it can hold | 17.2 | 6170 | 7.7, then 6.7 | 24776 |
-| The same, and integrates them | 26.2 | 11216 | 7.3, then 3.7 | 23229 |
+| Has next to none | 9.5 | 3786 | 1.0, then 0.5 | 4324 |
+| Keeps as many as it can hold | 14.0 | 5633 | 5.5, then 3.3 | 22877 |
+| Takes every one it can get | 14.8 | 5390 | 5.8, then 4.8 | 27380 |
+| Keeps some and integrates some | 26.8 | 11738 | 6.5, then 4.8 | 34100 |
+
+Integration gets slower for every governed world past what the ruler can oversee. Without that rule the last row ended with 40 worlds of its own and hardly a vassal left.
+
+Among the other houses (`scripts/tree.ts 2 60`, two galaxies, 60 years) 20 realms at the start became 19 and 21, with 11 and 14 of them vassals and 3 and 6 crowns.
+Three or four of those vassals stood under another vassal.
+
+## Claimants
+
+Every time a chair changes hands somebody else had a right to it: an older child passed over, a brother, a ruler thrown out, their heir.
+
+- **Finding one.** A realm's page in Diplomacy lists "Who else wants this chair". Their own page shows the claim and what they think of you.
+- **Getting one.** Offer shelter for 30 credits. They come if they like you better than the one who sits there, bring their family, and their ruler
+  resents it. Some flee by themselves and knock at your door, and a prisoner with a claim counts too.
+- **Using one.** Declare war to put them on the throne. Before you do, they tell you what they will swear: **client state** (light tribute, ships only
+  when you are attacked, wars of their own) or **full vassal** (fair tribute, ships in every war). Being asked for more makes them less willing.
+- **Winning.** The chair costs 12 war score for a strong claim and 18 for a weak one, instead of 36 for just anybody. The old ruler then has a
+  claim of their own, and somebody will take them in.
+- It works against you too. Court shows who wants your chair, and where they are.
+
+## People: what skills do, and the next generation
+
+- Every person's page says what their skills are worth **in the job they hold and in the ones they could**: percent in battle, worlds run, vassals kept, plots slowed.
+- **The next generation** (Court) compares the ruler, the heir and the others as rulers: worlds they would run, worlds governed, vassals kept, how much people
+  would like them. Name a different heir there.
+- **Teaching.** Everyone of the family from 6 to 30 can learn one skill from one teacher. They learn up to about what the teacher knows, a
+  better teacher is faster, and one teacher takes three pupils. An academy makes it half as fast again.
+
+## Deals between houses
+
+Besides pacts, marriages, gifts and coalitions. Each shows its reasons before you ask.
+
+- **Trade treaty:** the roads between you earn more. Four at most.
+- **Guarantee:** whoever attacks them has you to deal with. Stay out when it happens and everybody remembers.
+- **Buy a world** from a ruler who has worlds to spare or needs money. Never their home or a fortress.
+- **Stir up trouble** among another house's governors and vassals for 50 credits. Your spymaster decides how much and whether they are caught.
+- **Urge a vassal to war** against somebody.
 
 ## Trade roads, gates and coalitions
 
@@ -173,27 +239,42 @@ Measured with bots (`scripts/vassals.ts 6 40`: six galaxies, 40 years, a neighbo
   target's unhappiest vassals may change sides.
 - Free traders carry only so much: each lot of alloy bought in a hurry makes the next one 6% dearer.
 
-## Big ships
+## Big ships and what ships cost
 
-Titans behind tenders used to beat every mixed fleet of the same price without losses, and from a corner nothing could reach them. Now:
+There is no cap on titans. They are priced so that bringing one is a decision.
 
-- One ship can only be repaired so fast, however many tenders stand behind it, and titans do not inspire each other.
-- The rim of the field is debris: no shields come back there and hits bite a third deeper. A corner is cover from two sides and a trap.
-- Attackers wait for the rest of their fleet instead of arriving one squadron at a time.
-- A titan costs 1.7 times what its strength alone would, each one in service makes the next a quarter dearer, and it eats in proportion to its size.
+| Wing | Ships | Strength | Alloy | Credits | Alloy per 100 strength |
+|---|---|---|---|---|---|
+| Frigate | 80 | 88 | 32 | 19 | 36 |
+| Destroyer | 48 | 112 | 40 | 25 | 36 |
+| Cruiser | 30 | 148 | 69 | 42 | 47 |
+| Battleship | 14 | 196 | 92 | 56 | 47 |
+| Dreadnought | 5 | 236 | 136 | 83 | 58 |
+| Titan | 1 | 330 | 475 | 290 | 144 |
+| Carrier | 6 | 128 | 58 | 35 | 45 |
+| Interdictor | 4 | 42 | 15 | 9 | 36 |
+| Repair tender | 6 | 160 | 58 | 35 | 36 |
 
-Win rate of a one-class fleet against the five mixed house styles at the same battle price (`scripts/blobs.ts 2000 3`, 15 battles each, 10 for the first row):
+- A titan was 202 alloy. It is 475 now, takes 75 days, needs a vault on the station to save up for, and each one in service makes the next a quarter dearer.
+- **It costs to have.** It eats and is paid like nine cruiser wings. In dock at home it costs about a third of that.
+- **It is easy prey alone.** When more than 40% of a fleet is dreadnoughts and titans it fights worse when left to its captains, down to 65%. The battle dialog warns you.
+- **Losing one hurts:** up to 12 war score, a blow to the mood at home, and everybody hears of it.
+- **What it is for:** a well screened fleet with a titan fights 15% better, all of it (a second one adds 5%). By the price list that pays for itself in fleets of about 5,000
+  strength and more. In a small fleet the same alloy buys more as cruisers.
+- One ship can only be repaired so fast, titans do not inspire each other, and the rim of the battlefield is debris: no shields come back there and hits bite deeper.
 
-| Fleet | Left to its commander | Held in a corner |
-|---|---|---|
-| Titans and tenders, before | 100% | 100% |
-| Titans and tenders, now | 7% | 13% |
-| Titans only | 7% | 33% |
-| Dreadnoughts only | 40% | 33% |
-| Battleships only | 73% | 67% |
-| Cruisers only | 93% | 0% |
+Win rate of one-class fleets against the five mixed house styles **for the same alloy** (`scripts/blobs.ts 2000 4 alloy`, 20 battles each, in the real battle, without the flagship bonus):
 
-Still open: a fleet of only cruisers, left to its commander, beats most mixed fleets.
+| Fleet | Left to its captains | Held in a corner | Held near a corner |
+|---|---|---|---|
+| Cruisers only | 60% | 0% | 0% |
+| Battleships only | 50% | 35% | 65% |
+| Dreadnoughts only | 20% | 25% | 30% |
+| Titans only | 0% | 0% | 0% |
+| Titans and tenders | 0% | 0% | 0% |
+| Carriers only | 65% | 35% | 35% |
+
+Still open: fleets of only cruisers or only carriers, left to their captains, still win somewhat more than half.
 
 ## People at war
 
@@ -225,8 +306,8 @@ In the test for this, eight of nine rash rulers took the bait, and no wise ruler
 ## What replaces snowballing
 
 1. **Grip.** A ruler can run only a handful of systems personally. Past that, each extra one makes all of them
-   worse, so you appoint lords.
-2. **Lords are the late game.** A lord's guard ships grow with their holdings. Strong, unhappy lords find each
+   worse, so you appoint governors.
+2. **Governors are the late game.** A governor's guard ships grow with their holdings. Strong, unhappy governors find each
    other, make a demand, and if refused they leave together as one new realm with real fleets. A big empire's
    next equal opponent is made out of its own characters. AI empires break by exactly the same rules.
 3. **The League** (one kind of coalition). When one realm towers over the rest, a named rival gathers the others against it. That is a big
@@ -285,7 +366,7 @@ the map shows houses and not systems.
 
 - Residents assign themselves; you can pin someone, but never have to.
 - The station trades small shortages away automatically, at a poor price.
-- Lords run their own systems. You personally manage about four systems at any empire size.
+- Governors run their own systems, and are appointed by themselves unless you turn that off. You personally manage about four systems at any empire size.
 - Any battle can be left to its commander, and it plays out in the same simulation.
 
 ## Calls I made that you may want to change
@@ -301,6 +382,8 @@ the map shows houses and not systems.
    feels cheap.
 7. **No aliens, faith or culture yet.** Human houses only.
 8. **Vassals count for three quarters** when the others weigh a League. Growing through vassals is safer than through conquest, not free.
-9. **Rebels want independence**, never your throne.
+9. **Rebels want independence.** Only a claimant wants your throne.
 10. **Crossfire stops at two extra directions (+20%)**, so splitting is worth it but five tiny fleets are not a trick.
-11. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.
+11. **The tree of vassals is two steps deep.** Crown, kingdom, house. A third step would be one more line in the code and a lot more to keep in your head.
+12. **Titans have no limit, only a price.** 475 alloy and the upkeep of nine cruiser wings.
+13. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.

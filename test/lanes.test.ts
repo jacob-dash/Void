@@ -54,7 +54,7 @@ test('friends at either end of the lane help, and only the far end counts as cro
 });
 test('the beaten go back the way they came, and nobody fights twice on the spot', () => {
   const { s, foe, a, b } = stage();
-  const f = put(s, s.player, a, 700, [b], 2), g = put(s, foe, b, 5000, [a], 3);
+  const f = put(s, s.player, a, 1700, [b], 2), g = put(s, foe, b, 12000, [a], 3);
   step(s);
   const r = finishBattle(s, s.battle!, autoResolve(s, s.battle!));
   assert.equal(r.won, false); assert.ok(r.lane);

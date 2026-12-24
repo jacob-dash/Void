@@ -7,6 +7,7 @@ import { storyTick, viewEvent } from './events.ts';
 import { POST_IDS } from './actions.ts';
 import { courtTick, lifeTick } from './people.ts';
 import { commandTick, installHooks, politicsTick } from './politics.ts';
+import { schoolTick } from './school.ts';
 import { stationTick } from './station.ts';
 import { worldTick } from './worlds.ts';
 import { battleTick, siegeTick, warScoreTick } from './war.ts';
@@ -30,6 +31,7 @@ export function tick(s: State): void {
   warScoreTick(s);
   politicsTick(s);
   if (day % 10 === 0) lifeTick(s);
+  schoolTick(s);
   if (day % 30 === 3) for (const r of realmList(s)) courtTick(s, r);
   commandTick(s);
   storyTick(s);

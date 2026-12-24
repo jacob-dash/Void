@@ -2,7 +2,7 @@
 
 import {
   POSTS, adult, age, alive, allied, fullName, hostile, isLord, isRuler, me, ruler, seatOf,
-  type Char, type Post, type Realm, type Skill, type State,
+  serves, type Char, type Post, type Realm, type State,
 } from '../dynasty/core.ts';
 import {
   MATCHMAKER, POST_IDS, acceptFealty, breakPact, callAlly, doCallAlly, doExecute, doRansom, doRecruit, doRelease, coalitionBlock, fealtyOffer, findMatch, gift, giftCost, matchOffer, matches, pactOffer, ransomPrice, recruitOffer, seat, swearPact, warBlock, wed,
@@ -13,20 +13,18 @@ import { sideOf } from '../dynasty/war.ts';
 import { G, acts, ask, btn, close, esc, fig, go, link, meter, n0, open, realmDot, signed, tip, toast, tone, whyList } from './ctx.ts';
 import { lordLine } from './panels.ts';
 import { freeBlock } from '../dynasty/houses.ts';
-import { oathCard } from './crown.ts';
+import { oathCard, subCard } from './crown.ts';
+import { claimBox, dealBox, jobBox, pupilBox, skillBox } from './affairs.ts';
 import { charFace } from './portrait.ts';
 
-const SK: Record<Skill, [string, string]> = {
-  command: ['Command', 'Each point above 5 makes a fleet fight 3.5% better.'], steward: ['Steward', 'Every 4 points let a ruler run one more system.'],
-  charm: ['Charm', 'Calms lords and envoys.'], guile: ['Guile', 'Plots, and seeing them coming.'],
-};
+
 const deal = () => { G.s.goals.deal = true; };
 
 export function role(s: State, c: Char): string {
   const r = s.realms[c.realm], out: string[] = [], post = seatOf(r, c.id);
   if (isRuler(s, c)) out.push(c.realm === s.player ? 'you' : `head of ${r.name}`);
   if (post) out.push(POSTS[post].name);
-  if (isLord(s, c)) out.push(`lord of ${s.systems.filter(y => y.lord === c.id).map(y => y.name).join(', ')}`);
+  if (isLord(s, c)) out.push(`governor of ${s.systems.filter(y => y.lord === c.id).map(y => y.name).join(', ')}`);
   if (c.realm === s.player && !isRuler(s, c) && heirs(s, r)[0]?.id === c.id) out.push('heir');
   const f = s.fleets.find(x => x.cmd === c.id);
   if (f) out.push(`leads ${f.name}`);
@@ -57,13 +55,15 @@ export function card(s: State, c: Char): string {
   let h = `<div class="head">${charFace(s, c, 96)}<div class="grow"><h2>${esc(fullName(s, c))}</h2><small>${c.died ? `${age(s, c)}, ${esc(c.cause)}` : `${age(s, c)}${role(s, c) ? `, ${esc(role(s, c))}` : ''}`}</small>
   <div class="wrap">${c.traits.map(t => `<span class="tag"${tip(TRAIT_TEXT[t])}>${t}</span>`).join('')}</div></div></div>`;
   if (c.died) return h;
-  h += `<div class="skills">${(Object.keys(SK) as Skill[]).map(k => `<div${tip(SK[k][1])}><b>${c.skills[k]}</b><small>${SK[k][0]}</small></div>`).join('')}</div>`;
+  h += skillBox(c);
   const kids = children(s, c).filter(k => !k.died);
   const kin = [c.spouse ? `Married to ${link(s, s.chars[c.spouse], s.chars[c.spouse].name)}` : '', kids.length ? `Children: ${kids.map(k => link(s, k, k.name)).join(', ')}` : ''].filter(Boolean);
   if (adult(s, c) && c.id !== boss.id) h += `<p class="soft">${MOTIVE_TEXT[c.motive]}</p>`;
   if (kin.length) h += `<p class="soft wrap">${kin.join('. ')}.</p>`;
+  h += jobBox(s, c) + pupilBox(s, c) + claimBox(s, c);
 
   if (foreign && top && r.liege === s.player) h += oathCard(s, r);
+  else if (foreign && top && serves(s, r.id, s.player)) h += subCard(s, r);
   else if (r?.lords[c.id] && mine) {
     const l = r.lords[c.id], v = loyalty(s, r, c.id), gang = rebels(s, r, c.id).slice(1);
     h += `<h3>Loyalty <b class="${tone(v)}">${signed(v)}</b></h3>${whyList(loyaltyReasons(s, r, c.id))}
@@ -93,7 +93,7 @@ export function card(s: State, c: Char): string {
     if (r.liege === s.player) h += ask('Call them to war', 'call', r.id, callAlly(s, r));
     else if (allied(s, r.id, s.player)) { h += ask('Call them to war', 'call', r.id, callAlly(s, r)); b.push(btn('End the pact', 'unpact', r.id, { cls: 'danger' })); }
     else h += ask('Swear a pact', 'pact', r.id, pactOffer(s, r));
-    if (r.liege !== s.player) h += ask('Ask them to become your vassal', 'fealty', r.id, fealtyOffer(s, r));
+    if (!serves(s, r.id, s.player)) h += ask('Ask them to become your vassal', 'fealty', r.id, fealtyOffer(s, r)) + dealBox(s, r);
     b.push(btn(`Send a gift (${giftCost} cr)`, 'gift', r.id, { off: me(s).credits < giftCost ? `Needs ${giftCost} credits` : hostile(s, r.id, s.player) ? 'You are at war' : '' }));
     if (!r.liege && !allied(s, r.id, s.player)) b.push(btn('Call a coalition', 'coalition', r.id, { tip: coalitionBlock(s, r) || 'See who would march with you, and why.' }));
     b.push(w ? btn('Peace table', 'peace', w.id, { cls: 'primary' }) : btn('Declare war', 'war', r.id, { cls: 'danger', off: warBlock(s, r) }));
@@ -135,7 +135,7 @@ Object.assign(acts, {
   free: (a: string) => doRelease(G.s, chr(a)),
   kill: (a: string) => { const c = chr(a); open(() => `<h2>Execute ${esc(c.name)}?</h2><div class="faces wrap">${fig(G.s, c)}</div><p>Their family will remember it for a generation. Kind rulers everywhere will think less of you.</p><div class="row end">${btn('No', 'close')}${btn('Execute', 'killYes', a, { cls: 'danger' })}</div>`, 'small'); },
   killYes: (a: string) => { doExecute(G.s, chr(a)); close(); },
-  banners: () => { const n = callBanners(G.s, me(G.s)); toast(n ? `${n} lord${n > 1 ? 's' : ''} answer${n > 1 ? '' : 's'} the call.` : 'Nobody answers. Either their guard is too small or they do not like you enough.', n ? '' : 'no'); },
+  banners: () => { const n = callBanners(G.s, me(G.s)); toast(n ? `${n} governor${n > 1 ? 's' : ''} answer${n > 1 ? '' : 's'} the call.` : 'Nobody answers. Either their guard is too small or they do not like you enough.', n ? '' : 'no'); },
   match: (a: string) => {
     const c = chr(a), abroad = c.realm !== G.s.player;
     open(() => {

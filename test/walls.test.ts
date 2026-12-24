@@ -9,8 +9,8 @@ import { buildWings, makeFleet, newState } from '../src/dynasty/gen.ts';
 import { freeBlock, hopefuls, installNew, installInvited, invitees, pretenders, setFree } from '../src/dynasty/houses.ts';
 import { heirs } from '../src/dynasty/people.ts';
 import { tick } from '../src/dynasty/sim.ts';
-import { autoResolve, battleTick, finishBattle, makePeace, noTerms, siegeTick, startWar } from '../src/dynasty/war.ts';
-import { FORT, garrCap, gate, sealed, shield, shields, siegeForecast, worldTick } from '../src/dynasty/worlds.ts';
+import { autoResolve, battleTick, disband, finishBattle, makePeace, raiseHost, noTerms, siegeTick, startWar } from '../src/dynasty/war.ts';
+import { garrCap, gate, maxOf, sealed, shield, shields, siegeForecast, sites, used, worldTick, zones } from '../src/dynasty/worlds.ts';
 
 /** A wall of ours on a system with a way in and a way on, and an enemy fleet at the way in. */
 function stage(level: number, strength: number) {
@@ -40,6 +40,47 @@ test('a gate stops an enemy fleet, open lanes do not', () => {
       assert.ok(!on || on[0] === a);
     }
   }
+});
+test('nobody slips past a fortress through the world next to it, or takes that world', () => {
+  const { s, y, a, b, f, foe } = stage(2, 1500);
+  s.systems[a].owner = s.systems[b].owner = s.player; s.systems[a].lord = s.systems[b].lord = 0; s.systems[a].garr = 0;
+  const z = zones(s, foe.id);
+  assert.ok(z.has(a) && z.has(b) && z.has(y.id));
+  const out = near(s, a).find(n => n !== y.id && !z.has(n));
+  if (out === undefined) return;
+  s.systems[out].owner = 0;
+  f.sys = out; f.path = [a, ...near(s, a).filter(n => n !== y.id && n !== out).slice(0, 1)];
+  for (let i = 0; i < 6; i++) moveTick(s);
+  assert.equal(f.sys, a); assert.equal(f.path.length, 0); assert.equal(f.came, out);
+  for (let i = 0; i < 60; i++) { s.day++; siegeTick(s); }
+  assert.equal(s.systems[a].occ, 0);
+  assert.deepEqual(fleetPath(s, f, y.id), [y.id]);
+  assert.equal(fleetPath(s, f, out)?.[0], out);
+  // Broken, the fortress stops nobody.
+  y.garr = 0;
+  assert.equal(zones(s, foe.id).has(a), false);
+  for (let i = 0; i < 60; i++) { s.day++; siegeTick(s); }
+  assert.equal(s.systems[a].occ, foe.id);
+});
+test('a fortress takes back what the enemy leaves unguarded', () => {
+  const { s, y, a, foe } = stage(3, 800);
+  s.fleets = []; s.systems[a].owner = s.player; s.systems[a].lord = 0; s.systems[a].occ = foe.id; s.systems[a].garr = 0;
+  for (let i = 0; i < 12; i++) siegeTick(s);
+  assert.equal(s.systems[a].occ, 0); assert.ok(y.garr > 0);
+});
+test('militia destroys a handful of ships, and the banners ride as one', () => {
+  const { s, b, foe } = stage(1, 100), y = s.systems[b];
+  s.fleets = []; y.owner = s.player; y.lord = 0; y.bastion = 0; y.garr = garrCap(y); y.port = 0;
+  const f = makeFleet(s, foe.id, b, buildWings('swarm', 115)); f.supply = 999;
+  for (let i = 0; i < 60; i++) { f.supply = 999; siegeTick(s); }
+  assert.equal(y.occ, 0); assert.ok(!s.fleets.includes(f));
+  const r = me(newState({ seed: 5 })), t = newState({ seed: 5 }), ids = Object.keys(r.lords).map(Number), total = ids.reduce((n, id) => n + me(t).lords[id].guard, 0);
+  const h = raiseHost(t, me(t), ids)!;
+  assert.equal(t.fleets.filter(x => x.levy).length, 1); assert.deepEqual(Object.keys(h.host!).map(Number).sort(), ids.slice().sort());
+  const pts = points(h.ships);
+  assert.ok(pts > total * 0.6);
+  disband(t, h);
+  assert.ok(Math.abs(ids.reduce((n, id) => n + me(t).lords[id].guard, 0) - pts) < 1);
 });
 test('minefields take their share on arrival', () => {
   const { s, y, a, f } = stage(4, 1500), before = points(f.ships);
@@ -115,7 +156,8 @@ test('a fortress plan builds itself, gate before base', () => {
   const seen: string[] = [];
   for (let i = 0; i < 1500; i++) { r.alloy = 400; r.credits = 400; s.day++; worldTick(s); const now = `${y.bastion}${y.depot >= 0 ? 'b' : ''}`; if (seen[seen.length - 1] !== now) seen.push(now); }
   assert.deepEqual(seen.slice(0, 4), ['0', '1', '2', '2b']);
-  assert.equal(y.bastion, Math.min(FORT.length - 1, 5 + y.rich - y.works - 0 >= 6 ? 6 : 5 + y.rich - y.works));
+  assert.equal(y.bastion, maxOf(y, 'fort'));
+  assert.ok(used(y) <= sites(s, y));
 });
 test('fleets on home ground eat from the stores without haulers', () => {
   const s = newState({ seed: 5, size: 'small' }), r = me(s), y = held(s, r.id).find(q => q.id !== r.seat && !q.occ)!;

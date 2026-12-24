@@ -5,6 +5,7 @@ import {
   type Char, type Dyn, type Fleet, type Good, type Motive, type Post, type Realm, type Skill, type State, type Sys,
 } from './core.ts';
 import { survey } from './trade.ts';
+import { giveClaim } from './claims.ts';
 import { birth, makeChar, marry, newDyn, newMinorDyn, remember } from './people.ts';
 import { assign, startStation } from './station.ts';
 
@@ -82,6 +83,9 @@ export function makeFamily(s: State, r: Realm, motive?: Motive, years = int(s, 3
   for (const p of [pa, ma]) { p.died = s.day - int(s, 1, 6) * YEAR; p.cause = 'died of old age'; }
   const sib = makeChar(s, { dyn: r.dyn, realm: r.id, years: Math.max(19, years - int(s, 2, 9)) });
   for (const c of [boss, sib]) { c.father = pa.id; c.mother = ma.id; }
+  // Some thrones were not come by honestly, and everybody has a brother who remembers it.
+  const robbed = r.id !== s.player && r.id % 3 === 0;
+  giveClaim(sib, r.id, s.day, robbed ? 'Named heir by the last ruler, and pushed aside' : `${sib.fem ? 'Sister' : 'Brother'} of ${boss.name}, a child of the last ruler`, robbed);
   sib.genes = sib.genes.map((g, i) => (chance(s, 0.6) ? boss.genes[i] : g));
   return boss;
 }
@@ -151,6 +155,27 @@ function linkUp(s: State, list: Sys[]): void {
   }
 }
 
+/** Places nature built for walls, and what is there. */
+export const HOLDS: Record<string, string> = {
+  'Shattered moon': 'A broken moon hides more guns than any yard could mount.',
+  'Ion narrows': 'Storms on both sides leave one safe channel in.',
+  'Black reef': 'Dark rock everywhere. Only the locals know the way through.',
+  'Iron ring': 'A ring of solid metal around the star, a wall before anyone lays a stone.',
+  'Drowned giant': 'The lane skims a gas giant, and everything that hides in it.',
+  'Pulsar gap': 'Sensors go blind here every nine seconds. Gunners who grew up here do not need them.',
+};
+/** One natural stronghold for about every region, on the lanes that lead out of it. */
+export function markHolds(s: State, list: Sys[], not = new Set<number>()): void {
+  const names = Object.keys(HOLDS), groups = new Map<number, Sys[]>();
+  for (const y of list) { const k = y.region ?? Math.floor(y.id / 8); groups.set(k, [...(groups.get(k) ?? []), y]); }
+  for (const all of groups.values()) {
+    if (all.some(y => y.hold)) continue;
+    const out = (y: Sys) => near(s, y.id).filter(n => (s.systems[n].region ?? Math.floor(n / 8)) !== (y.region ?? Math.floor(y.id / 8))).length;
+    const y = all.filter(q => !not.has(q.id) && out(q) > 0 && near(s, q.id).length > 1 && !near(s, q.id).some(n => s.systems[n].hold)).sort((a, b) => out(b) - out(a) || near(s, b.id).length - near(s, a.id).length || a.id - b.id)[0];
+    if (y) y.hold = names[(y.id * 7 + 3) % names.length];
+  }
+}
+
 /** Claim a seat and up to `extra` empty systems around it. */
 function settle(s: State, r: Realm, seat: Sys, extra: number, sector: number, taken: Sys[] = []): void {
   r.seat = seat.id;
@@ -161,7 +186,7 @@ function settle(s: State, r: Realm, seat: Sys, extra: number, sector: number, ta
     const i = Math.max(0, edge.findIndex(id => s.systems[id].region === seat.region && !s.systems[id].owner));
     const y = s.systems[edge.splice(i, 1)[0]];
     if (y.owner !== 0 || y.sector !== sector || taken.includes(y)) continue; // homes of houses still to come stay free
-    y.owner = r.id; y.works = 1; extra--;
+    y.owner = r.id; y.works = 1; y.garr = 100; extra--;
     edge.push(...near(s, y.id));
   }
 }
@@ -178,7 +203,7 @@ export interface NewGame { seed: number; house?: string; color?: string; autopil
 export function newState(o: NewGame): State {
   const z = SIZES[o.size ?? 'large'];
   const s: State = {
-    v: 5, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
+    v: 6, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
     fleets: [], convoys: [], wars: [], pacts: [], league: null, trade: { day: 0, routes: [], pay: {}, toll: {}, grudge: {}, market: {} }, station: { mods: [], people: [], nextArrival: 0, rates: {}, strike: 0 },
     events: [], log: [], battle: null, sectors: 1, houses: z.houses, lastStory: 0, told: {}, autopilot: !!o.autopilot, goals: {},
   };
@@ -196,6 +221,7 @@ export function newState(o: NewGame): State {
     seats.push(pool.sort((a, b) => gapTo(b) - gapTo(a))[0]);
   }
 
+  markHolds(s, s.systems, new Set(seats.map(y => y.id)));
   const reaver = makeRealm(s, { id: 0, name: 'Reavers', color: '#8a847a' }, { reaver: true, name: 'Reavers', doctrine: 'swarm' });
   const pd = s.dyns[newDyn(s, o.color ?? '#d97757', o.house?.trim() || 'Aurelin')];
   const p = makeRealm(s, pd, { haulers: 4, alloy: 130, credits: 240, food: 90, fuel: 90, ore: 60, renown: 30, doctrine: 'balanced' });
@@ -337,6 +363,7 @@ export function openSector(s: State, strength: number): Realm {
   const depth = (y: Sys) => links.find(l => l[1] === y)![0];
   const seat = fresh.slice().sort((a, b) => depth(b) - depth(a))[0];
   const r = makeRealm(s, s.dyns[newDyn(s)], { alloy: 200, credits: 400, haulers: 7 });
+  markHolds(s, fresh, new Set([seat.id]));
   settle(s, r, seat, 8, k);
   makeFamily(s, r, pick(s, ['crown', 'glory', 'wealth'] as const));
   const n = Math.max(1, Math.min(3, Math.round(strength / 1500)));

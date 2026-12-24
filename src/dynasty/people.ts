@@ -82,13 +82,13 @@ export function birth(s: State, mother: Char, father: Char, born = s.day): Char 
 /** Grow into an adult: traits from the parents, and what the family trained. */
 export function comeOfAge(s: State, c: Char): void {
   const pool: Trait[] = [];
-  for (const p of [s.chars[c.father], s.chars[c.mother]]) if (p) pool.push(...p.traits);
+  for (const p of [s.chars[c.father], s.chars[c.mother], s.chars[c.mentor ?? 0]]) if (p) pool.push(...p.traits);
   while (c.traits.length < 3) {
     const t = pool.length && chance(s, 0.6) ? pick(s, pool) : pick(s, pick(s, TRAIT_PAIRS));
     if (c.traits.includes(t) || c.traits.includes(OPPOSITE[t])) { if (chance(s, 0.3)) pool.length = 0; continue; }
     c.traits.push(t);
   }
-  if (c.focus) c.skills[c.focus] = Math.min(10, c.skills[c.focus] + 3);
+  if (c.focus) c.skills[c.focus] = Math.min(10, c.skills[c.focus] + 2);
   else c.skills[pick(s, ['command', 'steward', 'charm', 'guile'] as const)]++;
 }
 
@@ -134,6 +134,8 @@ export function reasons(s: State, a: Char, b: Char): Reason[] {
   const ra = s.realms[a.realm], rb = s.realms[b.realm];
   if (ra && rb && a.realm !== b.realm && isRuler(s, a) && isRuler(s, b)) {
     if (allied(s, a.realm, b.realm)) out.push({ v: 20, text: sameCrown(s, a.realm, b.realm) ? 'Under one crown' : 'Sworn pact' });
+    if (s.deals?.some(d => d.kind === 'trade' && ((d.a === a.realm && d.b === b.realm) || (d.a === b.realm && d.b === a.realm)))) out.push({ v: 10, text: 'A trade treaty' });
+    if (s.deals?.some(d => d.kind === 'guard' && d.a === b.realm && d.b === a.realm)) out.push({ v: 12, text: 'Stands guard over us' });
     // What the lanes are like through the other one's gates.
     const road = sameCrown(s, a.realm, b.realm) ? 0 : -Math.round(clamp(s.trade.grudge[`${a.realm}:${b.realm}`] ?? 0, -8, 30));
     if (road) out.push({ v: road, text: road > 0 ? 'Keeps the lanes open' : rb.toll === 2 ? 'Shut the lanes on us' : 'Takes a toll on our trade' });
