@@ -2,7 +2,7 @@
 // closes around the planet stage by stage, docks, the garrison, and whoever is besieging it.
 
 import { hostile, near, shipCount, type Build, type State, type Sys } from '../dynasty/core.ts';
-import { BUILD, FORT, FORT_MAX, WORKS_MAX, buildBlock, buildCost, garrCap, gate, sites, used } from '../dynasty/worlds.ts';
+import { BUILD, FORT, WORKS_MAX, buildBlock, buildCost, garrCap, gate, has, levelOf, maxOf, sites, used } from '../dynasty/worlds.ts';
 
 type Kind = Sys['kind'];
 /** Deep, low, high and top colours of the surface. */
@@ -103,6 +103,7 @@ export class WorldView {
     this.garrison(y, cx, cy, ring, color, now);
     this.dock(s, y, 'base', cx - ring * 1.02, cy + r * 1.12, color, own, now);
     this.dock(s, y, 'port', cx + ring * 1.02, cy + r * 1.12, color, own, now);
+    this.moons(y, cx, cy, r, color, now);
     this.fleets(s, y, cx, cy, ring, now);
     if (own) {
       // One clear handle for the wall, since the ring itself is large.
@@ -113,7 +114,7 @@ export class WorldView {
   }
 
   private label(s: State, y: Sys, k: Build, x: number, py: number, on: boolean): void {
-    const c = this.ctx, lvl = k === 'fort' ? y.bastion : k === 'works' ? y.works : k === 'base' ? (y.depot >= 0 ? 1 : 0) : y.port, max = BUILD[k].max;
+    const c = this.ctx, lvl = levelOf(y, k), max = maxOf(y, k);
     const name = k === 'fort' ? (lvl ? FORT[lvl].name : 'No fortress') : BUILD[k].name, job = y.job?.kind === k ? y.job : null;
     const no = buildBlock(s, s.realms[s.player], y, k), cost = buildCost(y, k);
     const line = job ? `${Math.ceil(job.left)} days left` : lvl >= max ? (max > 1 ? 'complete' : 'built') : no || `${k === 'fort' ? `${FORT[lvl + 1].name}: ` : ''}${cost.alloy} alloy, ${cost.credits} credits`;
@@ -147,7 +148,7 @@ export class WorldView {
   /** Six stretches of wall. The far half is drawn before the planet, the near half after it. */
   private wall(y: Sys, cx: number, cy: number, R: number, color: string, own: boolean, back: boolean, now: number): void {
     const c = this.ctx, next = y.job?.kind === 'fort' ? y.bastion : own ? y.bastion : -1;
-    for (let i = 0; i < FORT_MAX; i++) {
+    for (let i = 0; i < maxOf(y, 'fort'); i++) {
       // Built from the front outwards, so the first stages can be seen.
       const at = Math.PI / 2 + [0, 1, -1, 2, -2, 3][i] * SEG, a0 = at - SEG / 2 + GAP, a1 = at + SEG / 2 - GAP, far = Math.sin(at) < 0.01;
       if (far !== back) continue;
@@ -176,10 +177,35 @@ export class WorldView {
     }
   }
 
+  /** The single-stage buildings, on platforms above the planet. */
+  private moons(y: Sys, cx: number, cy: number, r: number, color: string, now: number): void {
+    const c = this.ctx, list = (['foundry', 'yard', 'barracks', 'academy'] as const).filter(k => has(y, k) || y.job?.kind === k);
+    list.forEach((k, i) => {
+      const a = -Math.PI / 2 + (i - (list.length - 1) / 2) * 0.62, x = cx + Math.cos(a) * r * 1.32, py = cy + Math.sin(a) * r * 1.32, busy = y.job?.kind === k ? y.job : null;
+      c.save(); c.translate(x, py); c.lineWidth = 2; c.strokeStyle = busy ? '#d9a657' : '#b8b2a8'; c.fillStyle = '#34312c';
+      if (busy) c.setLineDash([4, 4]);
+      c.beginPath(); c.ellipse(0, 9, 23, 6, 0, 0, 7); c.fill(); c.stroke();
+      c.beginPath();
+      if (k === 'foundry') { c.rect(-13, -7, 26, 14); c.moveTo(-6, -7); c.lineTo(-6, -17); c.moveTo(6, -7); c.lineTo(6, -17); }
+      else if (k === 'yard') { c.moveTo(-15, 7); c.lineTo(-15, -14); c.lineTo(15, -14); c.lineTo(15, 7); c.moveTo(0, -14); c.lineTo(0, -5); }
+      else if (k === 'barracks') { c.moveTo(-15, 7); c.lineTo(-15, -8); c.lineTo(0, -16); c.lineTo(15, -8); c.lineTo(15, 7); }
+      else { c.arc(0, 0, 13, Math.PI, 0); c.lineTo(13, 7); c.lineTo(-13, 7); c.closePath(); }
+      c.fill(); c.stroke(); c.setLineDash([]);
+      if (!busy) {
+        c.fillStyle = k === 'foundry' ? `rgba(255,150,80,${0.65 + 0.3 * Math.sin(now / 300)})` : k === 'academy' ? '#8fb3c9' : color;
+        if (k === 'yard') { const q = ((now / 40) % 24) - 12; c.beginPath(); c.moveTo(9, 1); c.lineTo(-9, -4); c.lineTo(-9, 6); c.fill(); c.fillRect(q, -14, 3, 4); } else c.fillRect(-5, -2, 10, 7);
+      }
+      c.restore();
+      c.textAlign = 'center'; c.font = '12px "Segoe UI", sans-serif'; c.lineWidth = 3; c.strokeStyle = 'rgba(16,15,14,.85)';
+      const t = busy ? `${BUILD[k].name}, ${Math.ceil(busy.left)} days` : BUILD[k].name;
+      c.strokeText(t, x, py + 29); c.fillStyle = busy ? '#d9a657' : '#b8b2a8'; c.fillText(t, x, py + 29);
+    });
+  }
+
   private cities(s: State, y: Sys, cx: number, cy: number, r: number, own: boolean): void {
     const c = this.ctx, spots = [[0.36, 0.22], [-0.2, 0.42], [0.5, -0.24], [-0.34, -0.12]], seat = s.realms[y.owner]?.seat === y.id;
     for (let i = 0; i < WORKS_MAX; i++) {
-      const [u, v] = spots[i], x = cx + u * r, py = cy + v * r, built = i < y.works, next = i === y.works && own;
+      const [u, v] = spots[i], x = cx + u * r, py = cy + v * r, built = i < y.works, next = i === y.works && own && (i > 0 || y.job?.kind === 'works' || used(y) < sites(s, y));
       if (built) {
         const n = seat ? 46 : 30;
         for (let k = 0; k < n; k++) {
@@ -200,7 +226,7 @@ export class WorldView {
 
   private dock(s: State, y: Sys, k: 'base' | 'port', x: number, py: number, color: string, own: boolean, now: number): void {
     const c = this.ctx, built = k === 'base' ? y.depot >= 0 : y.port > 0, on = this.hover?.kind === k, busy = y.job?.kind === k;
-    if (!built && !own) return;
+    if (!built && (!own || (!busy && used(y) >= sites(s, y)))) return;
     c.save(); c.translate(x, py);
     c.strokeStyle = built ? '#8a847a' : on ? '#e48a6c' : busy ? '#d9a657' : 'rgba(184,178,168,.5)'; c.lineWidth = built ? 3 : 1.6;
     if (!built) c.setLineDash([4, 4]);

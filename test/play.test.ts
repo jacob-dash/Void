@@ -2,13 +2,17 @@
 // the interface calls, so it covers every decision the bots never see.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, vassals, wingCount, type State, hostile } from '../src/dynasty/core.ts';
+import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, under, vassals, wingCount, type State, hostile } from '../src/dynasty/core.ts';
 import * as A from '../src/dynasty/actions.ts';
 import * as H from '../src/dynasty/houses.ts';
 import * as V from '../src/dynasty/vassals.ts';
 import { setToll } from '../src/dynasty/trade.ts';
 import { grantCharter, riseUp, startMerge } from '../src/dynasty/compact.ts';
-import { PLANS } from '../src/dynasty/worlds.ts';
+import { BUILDS, PLANS, raze } from '../src/dynasty/worlds.ts';
+import * as C from '../src/dynasty/claims.ts';
+import * as D from '../src/dynasty/deals.ts';
+import * as L from '../src/dynasty/law.ts';
+import * as T from '../src/dynasty/school.ts';
 import { problems } from '../src/dynasty/check.ts';
 import { lostWings, orderFleet, orderWings, queueWing } from '../src/dynasty/economy.ts';
 import { choose, holdCourt, viewEvent } from '../src/dynasty/events.ts';
@@ -24,7 +28,15 @@ function act(s: State, q: { rng: number }): void {
   const r = me(s), others = realmList(s).filter(x => x.id !== r.id), o = pick(q, others);
   if (!o) return;
   const fleets = s.fleets.filter(f => f.realm === r.id), f = fleets.length ? pick(q, fleets) : null, lands = held(s, r.id), y = pick(q, lands);
-  switch (int(q, 0, 34)) {
+  switch (int(q, 0, 42)) {
+    case 35: if (D.tradeOffer(s, o).ok) D.signTrade(s, o); else if (D.guardOffer(s, o).ok) D.signGuard(s, o); break;
+    case 36: if (chance(q, 0.3)) D.stir(s, o); else if (chance(q, 0.05)) D.dropDeals(s, r.id, o.id); break;
+    case 37: { const l = held(s, o.id).filter(x => D.buyOffer(s, x.id).ok); if (l.length) D.buyLand(s, pick(q, l).id); break; }
+    case 38: { const v = under(s, r.id); if (v.length) { const a = pick(q, v), t = realmList(s).filter(x => D.urgeOffer(s, a, x).ok); if (t.length) D.urge(s, a, pick(q, t)); } break; }
+    case 39: { const c = realmList(s).flatMap(x => C.claimants(s, x.id).map(k => ({ k, x }))).filter(x => C.shelterOffer(s, x.k, x.x.id).ok); if (c.length) C.shelter(s, pick(q, c).k); break; }
+    case 40: { const h = C.hosted(s, r.id).filter(x => !A.warBlock(s, x.realm)); if (h.length && chance(q, 0.3)) { const x = pick(q, h); declare(s, r.id, x.realm.id, { kind: 'throne', who: x.c.id, oath: C.bestPromise(s, x.c, r) }); } break; }
+    case 41: L.found(s, r); if (chance(q, 0.2) && !y.occ && !y.siege) raze(y, pick(q, BUILDS)); else A.develop(s, y.id, pick(q, BUILDS)); break;
+    case 42: { const c = family(s, r.dyn).filter(x => T.young(s, x) && x.realm === r.id); if (c.length) { const k = pick(q, c); k.focus = pick(q, T.SKILLS); const m = T.teachers(s, k); if (m.length) k.mentor = pick(q, m).id; } r.autoBuild = { worlds: false, ships: false, rooms: false, ...r.autoBuild, lords: chance(q, 0.8), school: chance(q, 0.8) }; break; }
     case 33: { const g = s.fleets.filter(x => hostile(s, x.realm, r.id) && !x.rout); if (f && !f.rout && !f.levy && g.length) f.chase = pick(q, g).id; break; }
     case 34: if (chance(q, 0.2)) r.autoBuild = { worlds: chance(q, 0.5), ships: chance(q, 0.5), rooms: chance(q, 0.5) }; break;
     case 0: case 1: case 2: case 3: { const k = pick(q, Object.keys(MODS).filter(x => x !== 'hall')); A.buyModule(s, k, int(q, 0, GRID_W - 1), int(q, 0, GRID_H - 1)); break; }

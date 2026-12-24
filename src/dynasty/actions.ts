@@ -9,6 +9,7 @@ import { HAULER } from './economy.ts';
 import { BUILD, startBuild } from './worlds.ts';
 import { share } from './politics.ts';
 import { submit } from './vassals.ts';
+import { hasDeal } from './deals.ts';
 import { bestCommander, makeFleet } from './gen.ts';
 import { kin, kill, makeChar, marry, newMinorDyn, opinion, remember, single, sum, type Reason } from './people.ts';
 import { MODS, berths, canPlace } from './station.ts';
@@ -97,6 +98,8 @@ export function fealtyOffer(s: State, r: Realm): Offer {
   out.push({ v: Math.round(clamp((ratio - 1) * 16, -40, 48)), text: ratio >= 1 ? 'You could crush them' : 'They could crush you' });
   const n = held(s, r.id).length;
   if (n > 2) out.push({ v: -(n - 2) * 12, text: 'Still a real power' });
+  if (hasDeal(s, 'guard', p.id, r.id)) out.push({ v: 14, text: 'You guard them already' });
+  if (p.law?.level) out.push({ v: p.law.level * 5, text: 'Your realm has laws, not just a ruler' });
   if (r.weary > 20) out.push({ v: Math.round(r.weary / 4), text: 'Tired of war' });
   if (enemiesOf(s, r.id).length) out.push({ v: 14, text: 'Under attack and alone' });
   if (has(b, 'proud')) out.push({ v: -16, text: 'Proud' });

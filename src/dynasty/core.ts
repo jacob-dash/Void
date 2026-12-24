@@ -56,6 +56,10 @@ export interface Char {
   focus: Skill | '';
   /** Battles won in command. */
   wins: number;
+  /** Who teaches them (0 or missing = nobody). */
+  mentor?: number;
+  /** Chairs they were born to, or thrown out of. */
+  claims?: { realm: number; why: string; day: number; strong: boolean }[];
 }
 
 /** Council seats. Each does one real job, scaled by one skill. */
@@ -68,7 +72,7 @@ export const POSTS: Record<Post, { name: string; skill: Skill; text: string }> =
 };
 
 /** What can be built on a world, and what a world can be for. */
-export type Build = 'fort' | 'works' | 'base' | 'port';
+export type Build = 'fort' | 'works' | 'base' | 'port' | 'foundry' | 'yard' | 'barracks' | 'academy';
 export type Plan = '' | 'fortress' | 'industry' | 'hub';
 
 export interface Lord {
@@ -112,6 +116,10 @@ export interface Sys {
   siege: number;
   pile: number;
   sector: number;
+  /** Buildings without levels that stand here (foundry, yard, barracks, academy). */
+  extra?: Build[];
+  /** What makes this place a natural stronghold, where the greatest walls can stand. */
+  hold?: string;
 }
 
 export interface Oath {
@@ -175,7 +183,7 @@ export interface Realm {
   /** Realm we pay tribute to and until which day. */
   tributeTo: number;
   tributeUntil: number;
-  /** Realm whose vassal this is (0 = its own master). A vassal has no vassals. */
+  /** Realm whose vassal this is (0 = its own master). A vassal may hold a few vassals of its own, and those none. */
   liege: number;
   /** What a vassal owes its liege (null for a free realm). */
   oath: Oath | null;
@@ -193,6 +201,8 @@ export interface Realm {
   autoHaul: boolean;
   /** What gets built without being asked. Player only (missing = nothing). */
   autoBuild?: AutoBuild;
+  /** Institutions of a free crown: the step reached, and percent to the next. */
+  law?: { level: number; grow: number };
   /** Realm this one broke away from. */
   from: number;
   lastWar: number;
@@ -205,7 +215,10 @@ export interface Realm {
   peak: number;
 }
 
-export interface AutoBuild { worlds: boolean; ships: boolean; rooms: boolean }
+/** Governors and teachers are found without being asked unless switched off. */
+export interface AutoBuild { worlds: boolean; ships: boolean; rooms: boolean; lords?: boolean; school?: boolean }
+/** Trade treaties, and guarantees given by a to b. */
+export interface Deal { kind: 'trade' | 'guard'; a: number; b: number; since: number }
 
 export interface Dyn { id: number; name: string; color: string }
 
@@ -234,10 +247,12 @@ export interface Fleet {
   worn: number;
   /** Reaver raiders give up on this day (0 = never). */
   until: number;
-  /** The system it came from, the only way out from in front of a wall (-1 = none). */
+  /** The last open system it stood in: the way out from under a fortress (-1 = none). */
   came: number;
   /** A garrison called out for one battle. */
   fort: boolean;
+  /** Banners of several lords in one host: what each of them sent. */
+  host?: Record<number, number>;
   /** The enemy fleet it is hunting (0 or missing = none). */
   chase?: number;
 }
@@ -262,6 +277,8 @@ export type Goal =
   | { kind: 'claim'; sys: number }
   | { kind: 'avenge'; who: number }
   | { kind: 'fealty' }
+  /** Put somebody with a claim on their throne; `oath` is what they promised (0 client state, 1 full vassal). */
+  | { kind: 'throne'; who: number; oath: number }
   | { kind: 'freedom' }
   | { kind: 'league' };
 
@@ -342,6 +359,7 @@ export interface State {
   wars: War[];
   /** Alliances as realm id pairs. */
   pacts: [number, number][];
+  deals?: Deal[];
   league: League | null;
   trade: Trade;
   station: Station;
@@ -432,10 +450,10 @@ export function jumps(s: State, a: number, b: number): number {
 export const nearest = (s: State, a: number, list: number[]) => list.reduce((d, b) => Math.min(d, jumps(s, a, b)), 99);
 
 /**
- * Cheapest route, not counting the start. `cost` prices entering a system.
+ * Cheapest route, not counting the start. `cost` prices entering a system from the one before.
  * Returns null when there is no route.
  */
-export function route(s: State, from: number, to: number, cost: (id: number) => number = () => 1): number[] | null {
+export function route(s: State, from: number, to: number, cost: (id: number, from: number) => number = () => 1): number[] | null {
   if (from === to) return [];
   const n = s.systems.length;
   const dist = new Array<number>(n).fill(Infinity), prev = new Array<number>(n).fill(-1);
@@ -447,7 +465,7 @@ export function route(s: State, from: number, to: number, cost: (id: number) => 
     const u = open.splice(bi, 1)[0];
     if (u === to) break;
     for (const v of near(s, u)) {
-      const d = dist[u] + cost(v);
+      const d = dist[u] + cost(v, u);
       if (d < dist[v]) { if (dist[v] === Infinity) open.push(v); dist[v] = d; prev[v] = u; }
     }
   }
@@ -469,8 +487,17 @@ export function hostile(s: State, a: number, b: number): boolean {
 }
 export const warsOf = (s: State, r: number) => s.wars.filter(w => w.att.includes(r) || w.def.includes(r));
 export const pact = (s: State, a: number, b: number) => s.pacts.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
-/** The free realm at the top: a vassal's liege, or the realm itself. */
-export const crown = (s: State, r: number) => s.realms[r]?.liege || r;
+/** The free realm at the top of the tree this one hangs in, or the realm itself. */
+export function crown(s: State, r: number): number {
+  for (let i = 0; i < 9; i++) { const up = s.realms[r]?.liege; if (!up) break; r = up; }
+  return r;
+}
+/** Oaths between this realm and the top: 0 free, 1 a vassal, 2 a vassal's vassal. */
+export function rank(s: State, r: number): number { let n = 0; for (let up = s.realms[r]?.liege; up && n < 9; up = s.realms[up]?.liege) n++; return n; }
+/** Is `top` somewhere above this realm? */
+export function serves(s: State, r: number, top: number): boolean { for (let i = 0, up = s.realms[r]?.liege; up && i < 9; up = s.realms[up]?.liege, i++) if (up === top) return true; return false; }
+/** Everyone below, vassals of vassals included. */
+export const under = (s: State, r: number) => Object.values(s.realms).filter(x => x.alive && x.liege && serves(s, x.id, r));
 export const vassals = (s: State, r: number) => Object.values(s.realms).filter(x => x.alive && x.liege === r);
 export const sameCrown = (s: State, a: number, b: number) => a !== b && a > 0 && b > 0 && crown(s, a) === crown(s, b);
 /** Friends: sworn by a pact, or under one crown. */
@@ -507,17 +534,35 @@ export const WING_COST = [0, 88, 112, 148, 196, 236, 330, 128, 42, 160];
 export const CLS_NAME = ['', 'Frigate', 'Destroyer', 'Cruiser', 'Battleship', 'Dreadnought', 'Titan', 'Carrier', 'Interdictor', 'Repair Tender'];
 export const CLS_USE = ['',
   'Fast torpedo boats. Jump behind big ships.', 'Screen. Shreds frigates and strike craft.', 'Solid in any line.',
-  'Long guns, poor against small hulls.', 'Slow siege brawler, great armour.', 'Flagship. A lance and a rally aura.',
+  'Long guns, poor against small hulls.', 'Slow siege brawler, great armour.', 'Flagship. A lance, and a well screened fleet fights 15% better around it. The bigger the fleet, the more that is worth.',
   'Launches strike craft from far behind.', 'Slows enemies and blocks their jumps.', 'Repairs nearby ships. Keep it back.'];
 /** The largest hulls cost more than their guns are worth: you pay for having one at all. */
-const DEAR = [0, 1, 1, 1, 1.05, 1.2, 1.7, 1.1, 1, 1];
+const DEAR = [0, 1, 1, 1.3, 1.3, 1.6, 4, 1.25, 1, 1];
+/** And what a hull eats and earns in pay compared with its guns. */
+const EATS = [0, 1, 1, 1, 1.1, 1.5, 4, 1.2, 1, 1];
 export const TITAN = 6;
 /** Each titan already in service makes the next one a quarter dearer. */
 export const titanRate = (have: number) => 1 + 0.25 * have;
 export const alloyCost = (cls: number) => Math.round(WING_COST[cls] * 0.36 * DEAR[cls]);
 export const creditCost = (cls: number) => Math.round(WING_COST[cls] * 0.22 * DEAR[cls]);
-/** Mouths and stores: a titan eats like the fleet it replaces, not like one more wing. */
-export const bulk = (f: Fleet) => f.wings.reduce((n, w, c) => n + (w * (WING_COST[c] || 0)) / 130, 0);
+/** Mouths and stores of one wing. A titan eats like nine cruiser wings. */
+export const mouths = (c: number) => ((WING_COST[c] || 0) * (EATS[c] || 0)) / 130;
+export const bulk = (f: Fleet) => f.wings.reduce((n, w, c) => n + w * mouths(c), 0);
+/** Credits a day per unit of bulk. */
+export const PAY = 0.055;
+/** Titans in dock keep only a skeleton crew. */
+export const DOCKED = 0.35;
+/** Great ships without enough small ones around them are easy prey: 1 is well screened, down to 0.65. */
+export function screened(ships: number[]): number {
+  const heavy = ((ships[5] ?? 0) / WING_SIZE[5]) * WING_COST[5] + ((ships[6] ?? 0) / WING_SIZE[6]) * WING_COST[6], q = heavy / Math.max(1, points(ships));
+  return q > 0.4 ? 1 - Math.min(0.35, (q - 0.4) * 0.7) : 1;
+}
+
+/** What a titan is for: every ship around it fights harder, as long as there are ships around it. */
+export function flagship(ships: number[]): number {
+  const n = (ships[TITAN] ?? 0) / WING_SIZE[TITAN];
+  return n < 0.5 || screened(ships) < 1 ? 1 : 1 + 0.15 * Math.min(1, n) + 0.05 * clamp(n - 1, 0, 1);
+}
 
 export const wingCount = (f: Fleet) => f.wings.reduce((a, b) => a + b, 0);
 export const shipCount = (f: Fleet) => f.ships.reduce((a, b) => a + b, 0);
@@ -543,7 +588,7 @@ export function seated(s: State, r: Realm | undefined, p: Post): Char | undefine
 export const seatOf = (r: Realm | undefined, id: number): Post | '' => (r && (Object.keys(POSTS) as Post[]).find(p => r.council[p] === id)) || '';
 /** Tired crews fight worse: a spent fleet loses 35%. */
 export const wornMod = (f: Fleet) => 1 - 0.35 * f.worn;
-export const fleetPower = (s: State, f: Fleet) => points(f.ships) * supplyMod(f) * cmdMod(s, f.cmd) * wornMod(f) * (1 + 0.01 * (seated(s, s.realms[f.realm], 'marshal')?.skills.command ?? 0));
+export const fleetPower = (s: State, f: Fleet) => points(f.ships) * flagship(f.ships) * supplyMod(f) * cmdMod(s, f.cmd) * wornMod(f) * (1 + 0.01 * (seated(s, s.realms[f.realm], 'marshal')?.skills.command ?? 0));
 
 export function realmPower(s: State, r: number): number {
   let p = 0;
@@ -562,6 +607,14 @@ export function grip(s: State, r: Realm): number {
   for (const k in r.lords) if (r.lords[k].plot < 10) calm++;
   return 3 + Math.min(4, Math.floor(calm / 3)) + Math.floor((c?.skills.steward ?? 4) / 4) + hall + (st >= 8 ? 2 : st ? 1 : 0);
 }
+/** Worlds with a governor a realm can keep an eye on. Past that they pay less and less: that land is better off with a vassal. */
+export function reachOf(s: State, r: Realm): number {
+  const hall = r.id === s.player && s.station.mods.some(m => m.kind === 'office' && m.done <= s.day) ? 2 : 0;
+  return 5 + Math.floor((ruler(s, r)?.skills.steward ?? 4) / 2) + Math.floor((seated(s, r, 'steward')?.skills.steward ?? 0) / 3) + hall + (r.law?.level ?? 0);
+}
+export const governed = (s: State, r: number) => s.systems.reduce((n, y) => n + (y.owner === r && y.lord ? 1 : 0), 0);
+/** What reaches the treasury of what governors owe. */
+export const grasp = (s: State, r: Realm) => Math.max(0.45, 1 - 0.06 * Math.max(0, governed(s, r.id) - reachOf(s, r)));
 export function strain(s: State, r: Realm): number {
   return Math.max(0, direct(s, r.id).length - grip(s, r));
 }

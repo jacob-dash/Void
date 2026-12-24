@@ -23,7 +23,7 @@ import { planetLeft, planetRight } from './ui/planet.ts';
 import { WorldView } from './ui/worldview.ts';
 import './ui/yard.ts';
 import './ui/crown.ts';
-import { BUILD, FORT, FORT_MAX, levelOf } from './dynasty/worlds.ts';
+import { BUILD, FORT, levelOf, maxOf } from './dynasty/worlds.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const map = new GalaxyView($<HTMLCanvasElement>('map')), deck = new StationView($<HTMLCanvasElement>('deck')), globe = new WorldView($<HTMLCanvasElement>('globe'));
@@ -287,7 +287,7 @@ const gc = $<HTMLCanvasElement>('globe');
 gc.addEventListener('pointermove', e => {
   const h = globe.hover = globe.pick(e.offsetX, e.offsetY), y = G.s.systems[G.sys];
   gc.style.cursor = h ? 'pointer' : 'default';
-  showTip(!h || !y ? '' : h.kind === 'lane' ? `Go to ${G.s.systems[h.id].name}` : h.kind === 'fort' && y.bastion < FORT_MAX ? `<b>${FORT[y.bastion + 1].name}</b><br>${FORT[y.bastion + 1].text}` : `<b>${BUILD[h.kind].name}</b><br>${BUILD[h.kind].text}`, e.clientX, e.clientY);
+  showTip(!h || !y ? '' : h.kind === 'lane' ? `Go to ${G.s.systems[h.id].name}` : h.kind === 'fort' && y.bastion < maxOf(y, 'fort') ? `<b>${FORT[y.bastion + 1].name}</b><br>${FORT[y.bastion + 1].text}` : `<b>${BUILD[h.kind].name}</b><br>${BUILD[h.kind].text}`, e.clientX, e.clientY);
 });
 gc.addEventListener('pointerleave', () => { globe.hover = null; showTip('', 0, 0); });
 gc.addEventListener('pointerup', e => {
@@ -295,7 +295,7 @@ gc.addEventListener('pointerup', e => {
   const h = globe.pick(e.offsetX, e.offsetY), y = G.s.systems[G.sys];
   if (!h || !y) return;
   if (h.kind === 'lane') G.sys = h.id;
-  else if (levelOf(y, h.kind) < BUILD[h.kind].max) acts.develop(String(y.id), h.kind);
+  else if (levelOf(y, h.kind) < maxOf(y, h.kind)) acts.develop(String(y.id), h.kind);
   dirty = true;
 });
 for (const c of [mc, dc, gc]) c.addEventListener('contextmenu', e => e.preventDefault());

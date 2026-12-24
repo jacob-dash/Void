@@ -3,7 +3,7 @@
 // `view` returns null when the moment has passed (the person died, peace came).
 
 import {
-  POSTS, YEAR, adult, age, alive, allied, chance, clamp, enemiesOf, fullName, has, held, hostile, isLord, log, me, neighbours, pick, realmPower, ruler, seatOf, seated,
+  POSTS, YEAR, adult, age, alive, allied, chance, clamp, enemiesOf, fullName, has, held, hostile, isLord, log, me, neighbours, pick, realmPower, ruler, serves, seatOf, seated,
   type Char, type Ev, type Post, type Realm, type Skill, type State,
 } from './core.ts';
 import {
@@ -16,7 +16,9 @@ import { aboard, mood, newResident, stationThought } from './station.ts';
 import { hostage, joinWar, makePeace, release, secede, startWar, termCost, type Terms } from './war.ts';
 import { defect, rebels, satisfy } from './politics.ts';
 import { CHARTER_YEARS, blocName, blocRatio, grantCharter, riseUp, splitBloc, splitCost } from './compact.ts';
-import { setToll } from './trade.ts';
+import { TREATY, setToll } from './trade.ts';
+import { moveTo } from './claims.ts';
+import { dropDeals, signTrade, tradeOffer } from './deals.ts';
 import { WISH, breakAway, easeOath, letGo, oathReasons, unbind, type Wish } from './vassals.ts';
 
 export interface Opt { label: string; hint?: string; off?: string; go: () => void }
@@ -159,7 +161,7 @@ export const EVENTS: Record<string, Maker> = {
     const w = s.wars.find(x => x.id === id(d, 'war')), r = s.realms[id(d, 'realm')];
     if (!w || !r?.alive) return null;
     const t = JSON.parse(String(d.terms)) as Terms;
-    t.systems = t.systems.filter(y => s.systems[y].owner === s.player || s.realms[s.systems[y].owner]?.liege === s.player);
+    t.systems = t.systems.filter(y => s.systems[y].owner === s.player || serves(s, s.systems[y].owner, s.player));
     const list = [...t.systems.map(y => s.systems[y].name), t.gold ? 'credits from your vaults' : '', t.tribute ? 'five years of tribute' : '', t.ward ? 'one of your children as a ward' : ''].filter(Boolean);
     const even = !termCost(s, w, t);
     return {
@@ -172,19 +174,45 @@ export const EVENTS: Record<string, Maker> = {
       ],
     };
   },
+  exile(s, d) {
+    const c = s.chars[id(d, 'who')], r = s.realms[id(d, 'realm')], x = c?.claims?.find(q => q.realm === r?.id);
+    if (!alive(c) || !r?.alive || !x || c.realm !== r.id || c.heldBy) return null;
+    return {
+      title: 'Somebody at the airlock', tone: 'court', faces: [c.id, r.ruler],
+      text: `${N(s, c)} came aboard under a false name with one bag. ${cap(they(c))} has a claim on the chair of ${r.name}: ${x.why.charAt(0).toLowerCase()}${x.why.slice(1)}. ${ruler(s, r).name} will want ${them(c)} back.`,
+      opts: [
+        { label: `Take ${them(c)} in`, hint: `${c.name} lives at your court. You can go to war to put ${them(c)} on that throne, sworn to you. ${ruler(s, r).name} will not like it.`, go: () => moveTo(s, c, me(s)) },
+        { label: `Send ${them(c)} back`, hint: `${ruler(s, r).name} is grateful. ${c.name} never forgets it.`, go: () => { remember(s, ruler(s, r), boss(s), 20, `Sent ${c.name} back to me`, 12); remember(s, c, boss(s), -45, 'Handed me over', 25); log(s, 'world', `You send ${c.name} back to ${r.name}.`, true); } },
+        { label: 'You saw nobody', hint: 'They travel on.', go: () => { const h = neighbours(s, r.id).map(q => s.realms[q]).find(q => q?.alive && q.id !== s.player && q.liege !== r.id && r.liege !== q.id); if (h) moveTo(s, c, h); } },
+      ],
+    };
+  },
+  treaty(s, d) {
+    const r = s.realms[id(d, 'realm')];
+    if (!r?.alive || tradeOffer(s, r).block) return null;
+    return {
+      title: `${r.name} wants to trade`, tone: 'court', faces: [r.ruler, boss(s).id],
+      text: `${N(s, ruler(s, r))} proposes a trade treaty: open gates for each other's haulers and no tolls. Every road between your worlds pays ${Math.round((TREATY - 1) * 100)}% more, to both of you.`,
+      opts: [
+        { label: 'Sign it', hint: 'Ends if you go to war with each other.', go: () => signTrade(s, r) },
+        { label: 'No', hint: `${ruler(s, r).name} shrugs.`, go: () => {} },
+      ],
+    };
+  },
   callToArms(s, d) {
     const w = s.wars.find(x => x.id === id(d, 'war')), a = s.realms[id(d, 'ally')], f = s.realms[id(d, 'foe')];
     if (!w || !a?.alive || !f?.alive || w.att.concat(w.def).includes(s.player)) return null;
-    const side = w.att.includes(a.id) ? 1 : -1, sworn = a.liege === s.player;
+    const side = w.att.includes(a.id) ? 1 : -1, sworn = serves(s, a.id, s.player), word = !!s.deals?.some(x => x.kind === 'guard' && x.a === s.player && x.b === a.id);
     const held2 = hostage(s, s.player, f.id);
     return {
       title: `${a.name} calls`, tone: 'war', faces: [a.ruler, f.ruler],
-      text: `${side === -1 ? `${f.name} has attacked ${a.name}` : `${a.name} is marching on ${f.name}`}, and ${ruler(s, a).name} ${sworn ? 'is your vassal. Protecting them is what the oath is for' : 'reminds you of your pact'}.`,
+      text: `${side === -1 ? `${f.name} has attacked ${a.name}` : `${a.name} is marching on ${f.name}`}, and ${ruler(s, a).name} ${sworn ? 'is your vassal. Protecting them is what the oath is for' : word ? 'holds you to your guarantee' : 'reminds you of your pact'}.`,
       opts: [
         { label: sworn ? 'Go to their defence' : 'Honour the pact', hint: `You are at war with ${f.name}. ${ruler(s, a).name} will remember it.`, off: held2 ? `They hold ${held2.name}` : '', go: () => { joinWar(s, w, s.player, side as 1 | -1); remember(s, ruler(s, a), boss(s), 28, 'Came when I called', 15); } },
         { label: 'Stay out of it', hint: sworn ? 'They fight alone, and your crown means nothing to them after this.' : 'The pact ends, badly.', go: () => {
           if (sworn) unbind(a);
           s.pacts = s.pacts.filter(p => !(p.includes(a.id) && p.includes(s.player)));
+          dropDeals(s, a.id, s.player);
           remember(s, ruler(s, a), boss(s), -32, 'Left me to fight alone', 15);
           log(s, 'world', `You leave ${a.name} to fight alone.`, true);
         } },

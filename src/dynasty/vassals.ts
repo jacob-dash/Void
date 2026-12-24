@@ -3,31 +3,60 @@
 // and a vassal who has had enough of it leaves, with or without a war.
 
 import {
-  COVER, YEAR, allied, chance, clamp, crown, enemiesOf, fullName, has, held, log, me, near, nearest, points, queueEvent, realmPower, ruler, vassals,
+  COVER, YEAR, allied, chance, clamp, crown, rank, serves, under, enemiesOf, fullName, has, held, log, me, near, neighbours, nearest, points, queueEvent, realmPower, ruler, vassals,
   type Fleet, type Oath, type Realm, type State,
 } from './core.ts';
 import { split, type Offer } from './actions.ts';
 import { orderFleet } from './economy.ts';
 import { reasons, remember, sum, type Reason } from './people.ts';
-import { charter, dues, leaveBloc, overReach } from './compact.ts';
+import { charter, crownReach, dues, leaveBloc, overReach } from './compact.ts';
+import { RESPECT, level, shake } from './law.ts';
 import { give, quitWar, secede, sideOf, startWar } from './war.ts';
 
 /** Share of everything a vassal produces that goes to the crown. */
-export const TRIBUTE = [0.1, 0.22, 0.38];
+export const TRIBUTE = [0.12, 0.26, 0.42];
 export const newOath = (since: number): Oath => ({ tax: 1, duty: 2, wars: false, plot: 0, asked: 0, since, merge: -1, dues: TRIBUTE[1] });
 
-/** v swears to a crown. A vassal cannot have vassals, so theirs come along. */
+/** How deep a tree of oaths goes: a crown, its vassals, and theirs. */
+export const DEEPEST = 2;
+/** Vassals this realm may hold. A free crown can overreach, a vassal cannot, and the lowest tier holds none. */
+export function holdMax(s: State, r: Realm): number {
+  const k = rank(s, r.id);
+  return k === 0 ? crownReach(s, r) : k >= DEEPEST ? 0 : [1, 2, 2, 3, 4][level(s.realms[crown(s, r.id)])] ?? 1;
+}
+export const roomUnder = (s: State, r: Realm) => rank(s, r.id) === 0 || vassals(s, r.id).length < holdMax(s, r);
+/** Who really receives an oath sworn to this realm: itself if it may hold one more, else its liege. */
+export function taker(s: State, to: Realm): Realm { let t = to; while (t.liege && !roomUnder(s, t)) t = s.realms[t.liege]; return t; }
+
+/** Sworn to somebody who is sworn himself: whoever no longer fits moves up a step or goes free, the least loyal first. */
+function trim(s: State, v: Realm, top: Realm): void {
+  const own = vassals(s, v.id).map(x => ({ x, q: fealty(s, x) })).sort((a, b) => b.q - a.q);
+  own.forEach(({ x, q }, i) => {
+    if (i >= holdMax(s, v)) {
+      if (q < 10 || !roomUnder(s, top)) {
+        unbind(x);
+        log(s, 'realm', `${x.name} stops listening to ${v.name}, who has a master now. It is a free realm.`, crown(s, top.id) === s.player || v.id === s.player);
+        return;
+      }
+      x.liege = top.id; x.oath = newOath(s.day);
+    }
+    trim(s, x, s.realms[x.liege]);
+  });
+}
+
+/** v swears to a realm. Its own vassals stay with it as far as its new place allows. */
 export function bind(s: State, v: Realm, to: Realm): void {
-  const top = to.liege ? s.realms[to.liege] : to;
-  if (v === top || !top?.alive) return;
-  for (const x of vassals(s, v.id)) x.liege = top.id;
+  const top = taker(s, to);
+  if (v === top || !top?.alive || serves(s, top.id, v.id)) return;
   v.liege = top.id; v.oath = newOath(s.day); v.tributeTo = 0; v.bloc = null;
+  trim(s, v, top);
   if (top.id !== s.player || s.autopilot) v.oath.wars = true;
-  s.pacts = s.pacts.filter(p => !(crown(s, p[0]) === top.id && crown(s, p[1]) === top.id));
+  s.pacts = s.pacts.filter(p => crown(s, p[0]) !== crown(s, p[1]));
+  if (s.deals) s.deals = s.deals.filter(d => crown(s, d.a) !== crown(s, d.b));
   // Nobody under one crown fights each other.
-  for (const w of s.wars.slice()) for (const x of vassals(s, top.id)) {
+  for (const w of s.wars.slice()) for (const x of under(s, crown(s, top.id))) {
     const mine = sideOf(w, x.id);
-    if (mine && (mine === 1 ? w.def : w.att).some(m => crown(s, m) === top.id)) quitWar(s, w, x.id);
+    if (mine && (mine === 1 ? w.def : w.att).some(m => crown(s, m) === crown(s, top.id))) quitWar(s, w, x.id);
   }
   for (const y of s.systems) if (y.occ && crown(s, y.occ) === crown(s, y.owner)) y.occ = 0;
   if (s.league) {
@@ -37,10 +66,23 @@ export function bind(s: State, v: Realm, to: Realm): void {
 }
 export function unbind(v: Realm): void { v.liege = 0; v.oath = null; }
 
+/** Vassals of the same crown who could take this one under them: next door, stronger, with an oath to spare. */
+export const patrons = (s: State, v: Realm): Realm[] => vassals(s, v.liege).filter(x => x !== v && !vassals(s, v.id).length && roomUnder(s, x) && neighbours(s, v.id).includes(x.id) && realmPower(s, x.id) >= realmPower(s, v.id) * 0.8 && x.oath!.merge < 0 && v.oath!.merge < 0);
+/** The crown hands an oath down: v answers to another vassal from now on, and frees a place at the top. */
+export function place(s: State, v: Realm, to: Realm): void {
+  const top = s.realms[v.liege], boss = ruler(s, top);
+  leaveBloc(s, top, v.id);
+  bind(s, v, to);
+  remember(s, ruler(s, to), boss, 18, `Put ${v.name} under us`, 14);
+  remember(s, ruler(s, v), boss, -12, 'Handed me to somebody else', 8);
+  log(s, 'realm', `${top.name} puts ${v.name} under ${to.name}.`, top.id === s.player);
+}
+
 /** A whole house bends the knee and keeps what it has. */
 export function submit(s: State, r: Realm, to: Realm, willing: boolean): void {
-  const top = to.liege ? s.realms[to.liege] : to, b = ruler(s, r);
-  bind(s, r, top);
+  const top = taker(s, to), b = ruler(s, r);
+  bind(s, r, to);
+  if (!r.liege) return;
   if (willing) remember(s, b, ruler(s, top), 25, 'Took us in when we stood alone', 15);
   else remember(s, b, ruler(s, top), -22, 'Made me kneel', 14);
   top.renown += 8;
@@ -87,6 +129,11 @@ export function oathReasons(s: State, v: Realm): Reason[] {
   if (over) out.push({ v: -Math.min(48, over * 12), text: 'More oaths than the crown can keep' });
   if (o.merge >= 0) out.push({ v: has(c, 'content') || has(c, 'humble') ? -4 : -12, text: 'Being drawn into the realm' });
   else if ((s.told[`swallow${top.id}`] ?? 0) > s.day) out.push({ v: hot ? -14 : -8, text: 'Saw another vassal swallowed' });
+  const l = level(s.realms[crown(s, top.id)]);
+  if (l) out.push({ v: l * RESPECT, text: 'Respects the institutions' });
+  const years = Math.floor((s.day - o.since) / YEAR);
+  if (years >= 4) out.push({ v: Math.min(10, Math.floor(years / 4) * 2), text: `Sworn for ${years} years` });
+  if (vassals(s, v.id).length) out.push({ v: 6, text: 'Holds vassals of their own' });
   if (charter(s, top.id) > 0) out.push({ v: 10, text: 'The charter protects us' });
   if (top.bloc?.members.includes(v.id)) out.push({ v: -6, text: 'Sworn to the other vassals too' });
   const lands = held(s, v.id).map(y => y.id);
@@ -127,6 +174,7 @@ export function breakAway(s: State, v: Realm, fight: boolean): void {
   const top = s.realms[v.liege];
   if (!top) return;
   leaveBloc(s, top, v.id);
+  shake(s, s.realms[crown(s, top.id)], fight ? 35 : 15);
   unbind(v);
   log(s, 'realm', `${v.name} no longer answers to ${top.name}${fight ? ', and says so with guns' : ''}.`, top.id === s.player);
   if (fight) startWar(s, v.id, top.id, { kind: 'freedom' });
@@ -138,7 +186,7 @@ export function vassalTick(s: State, v: Realm): void {
   if (!top?.alive || !o) { unbind(v); return; }
   const c = ruler(s, v), q = fealty(s, v);
   const mult = (has(c, 'sly') ? 1.3 : 1) * (has(c, 'honest') ? 0.7 : 1) * (has(c, 'ambitious') ? 1.3 : 1);
-  o.plot = clamp(o.plot + (q < 0 ? (3 - q / 7) * mult : -7), 0, 100);
+  o.plot = clamp(o.plot + (q < 0 ? (3 - q / 7) * mult * (1 - 0.1 * level(s.realms[crown(s, v.id)])) : -7), 0, 100);
   if (o.plot < 100) return;
   // Nobody rises alone against a rested giant.
   if (realmPower(s, v.id) < realmPower(s, top.id) * 0.25 && !enemiesOf(s, top.id).length && !has(c, 'bold')) { o.plot = 88; return; }
@@ -159,6 +207,7 @@ export function setOath(s: State, v: Realm, k: 'tax' | 'duty' | 'wars', n: numbe
   const was = k === 'wars' ? Number(!o.wars) : o[k], now = k === 'wars' ? Number(!n) : n;
   if (k === 'wars') o.wars = !!n; else o[k] = n;
   o.dues = dues(s, v);
+  if (now > was) shake(s, me(s), 6);
   if (now > was) remember(s, ruler(s, v), ruler(s, me(s)), -10, 'Tightened our oath', 6);
 }
 const biggest = (s: State, v: Realm): Fleet | undefined => s.fleets.filter(f => f.realm === v.id && !f.levy && !f.rout && !f.fort && !(f.path.length && f.t > 0) && f.wings.reduce((a, b) => a + b, 0) >= 2).sort((a, b) => points(b.ships) - points(a.ships))[0];

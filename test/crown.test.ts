@@ -64,7 +64,7 @@ test('only money can hold a wing up', () => {
   const s = newState({ seed: 11, size: 'small' }), r = me(s);
   s.station.mods = s.station.mods.filter(m => m.kind !== 'yard'); s.station.people.length = 3;
   r.alloy = r.credits = 500;
-  assert.equal(wingBlock(s, r, 6), '');
+  assert.equal(wingBlock(s, r, 5), '');
   assert.ok(wingPrice(s, r, 1).credits > 0);
 });
 test('a vassal is a realm of its own under your crown', () => {
@@ -153,7 +153,7 @@ test('a version 3 save with a client house loads as one with a vassal', () => {
   for (const x of Object.values(old.realms)) { delete (x as Partial<Realm>).oath; delete (x as Partial<Realm>).orders; delete (x as Partial<Realm>).best; }
   old.realms[v.id].liege = r.id; old.realms[v.id].tributeTo = r.id; old.realms[v.id].tributeUntil = old.day + 999;
   migrate(old);
-  assert.ok(old.v === 5 && old.realms[v.id].oath && !old.realms[v.id].tributeTo && !old.pacts.some(p => p.includes(v.id) && p.includes(r.id)));
+  assert.ok(old.v === 6 && old.realms[v.id].oath && !old.realms[v.id].tributeTo && !old.pacts.some(p => p.includes(v.id) && p.includes(r.id)));
   run(old, 200);
   assert.deepEqual(problems(old), []);
 });

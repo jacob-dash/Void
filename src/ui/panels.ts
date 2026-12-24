@@ -1,15 +1,18 @@
 // Side panels and the top bar for the galaxy and the station.
 
 import {
-  CLS_NAME, CLS_USE, JUMP, YEAR, allied, direct, enemiesOf, fleetPower, fullName, grip, held, hostile, me, near, points, realmPower,
+  crown, flagship, governed, grasp, reachOf, screened, serves, under, CLS_NAME, CLS_USE, JUMP, YEAR, allied, direct, enemiesOf, fleetPower, fullName, grip, held, hostile, me, near, points, realmPower,
   ruler, shipCount, strain, supplyCap, supplyFrac, sameCrown, vassals, warsOf, bulk, wingCount, yearText, type Fleet, type State, type Sys,
 } from '../dynasty/core.ts';
-import { BUILD, FORT, PLAN, garrCap, gate, reach, sealed, shield, shields, siegeForecast } from '../dynasty/worlds.ts';
+import { HOLDS } from '../dynasty/gen.ts';
+import { LAWS, foundBlock, level } from '../dynasty/law.ts';
+import { buyRow } from './affairs.ts';
+import { BUILD, FORT, PLAN, covered, garrCap, gate, maxOf, zoneOf, reach, sealed, shield, shields, siegeForecast } from '../dynasty/worlds.ts';
 import { GIVES, KIND, fortName, richText, siegeText } from './planet.ts';
 import { GUARD, front, fronts, type Front } from '../dynasty/fronts.ts';
 import { buyHauler, buyModule, command, halve, haulerBlock, lacks, scrapModule, split } from '../dynasty/actions.ts';
 import {
-  CLAIM, DEPOT_CAP, DEPOT_REACH, HAULER, LOT, PILE_CAP, appetite, fedHere, atHome, depotFor, guardCap, lostWings, lotPrice, haulersBusy, haulersNeeded, huntTick, jumps, orderFleet, storeCap, trade, yieldOf, type Ware,
+  CLAIM, DEPOT_CAP, DEPOT_REACH, HAULER, LOT, PILE_CAP, appetite, fedHere, atHome, depotFor, guardCap, lostWings, lotPrice, payOf, haulersBusy, haulersNeeded, huntTick, jumps, orderFleet, storeCap, trade, yieldOf, type Ware,
 } from '../dynasty/economy.ts';
 import { loyalty } from '../dynasty/people.ts';
 import { joinFleets, revoke } from '../dynasty/politics.ts';
@@ -49,8 +52,8 @@ export function topBar(s: State): string {
   const sp = (v: number, l: string, t: string) => btn(l, 'speed', v, { cls: G.speed === v ? 'on mini' : 'mini', tip: t });
   return `<div class="me" data-act="who" data-a="${c.id}">${charFace(s, c, 40)}<div><b>${esc(fullName(s, c))}</b><small class="realmname" data-act="rename"${tip('Click to rename your realm')}>${esc(r.name)}</small></div></div>
   <div class="seg">${tab('map', 'Galaxy', '1')}${tab('station', 'Station', '2')}${tab('court', 'Court', '3')}${tab('world', 'Diplomacy', '4')}${tab('log', 'Chronicle', '5')}</div>
-  <div class="res">${res('food', 'Feeds your station and half of every fleet supply.')}${res('ore', 'Smelted into alloy on your station.', 0)}${res('fuel', 'Runs the station and half of every fleet supply.')}${res('alloy', 'Builds everything.', 0)}${res('credits', 'From trade worlds, lords and the Commons.', 0)}
-  <span${tip(`They bring goods home and fill your naval bases without orders${r.autoHaul ? ', and new ones are bought when needed' : ''}.<br>${busy} flying now, ${r.haulers} owned, ${berths(s)} berths. About ${need.toFixed(1)} needed.<br>Ports make them faster. Worlds with a lord need none.`)}><small>Haulers</small><b class="${need > r.haulers + 0.4 ? 'warn' : ''}">${busy}/${r.haulers}</b><small>${need > r.haulers + 0.4 ? `need ${Math.ceil(need)}` : '&nbsp;'}</small></span></div>
+  <div class="res">${res('food', 'Feeds your station and half of every fleet supply.')}${res('ore', 'Smelted into alloy on your station.', 0)}${res('fuel', 'Runs the station and half of every fleet supply.')}${res('alloy', 'Builds everything.', 0)}${res('credits', 'From trade worlds, governors and the Commons.', 0)}
+  <span${tip(`They bring goods home and fill your naval bases without orders${r.autoHaul ? ', and new ones are bought when needed' : ''}.<br>${busy} flying now, ${r.haulers} owned, ${berths(s)} berths. About ${need.toFixed(1)} needed.<br>Ports make them faster. Worlds with a governor need none.`)}><small>Haulers</small><b class="${need > r.haulers + 0.4 ? 'warn' : ''}">${busy}/${r.haulers}</b><small>${need > r.haulers + 0.4 ? `need ${Math.ceil(need)}` : '&nbsp;'}</small></span></div>
   <span class="gap"></span><span class="date">${yearText(s.day)}</span>
   <div class="seg">${sp(0, '❚❚', 'Pause (Space)')}${sp(1, '1x', 'A day a second')}${sp(3, '3x', 'Three days a second')}${sp(8, '8x', 'Eight days a second')}</div>${btn('Menu', 'menu')}`;
 }
@@ -72,7 +75,9 @@ function alerts(s: State): string {
   const shut = s.trade.routes.filter(x => x.cut >= 0 && [x.a, x.b].some(e => s.systems[e].owner === r.id));
   if (shut.length) { const y = s.systems[shut[0].cut]; add('', `${shut.length} of your trade roads ${shut.length > 1 ? 'are' : 'is'} cut, at ${y.name}`, 'sys', y.id, 'A shut gate or an enemy fleet is in the way. Open it by war, by a pact, or call a coalition with the others it hurts.'); }
   for (const v of vassals(s, r.id)) if (!r.bloc?.members.includes(v.id) && (v.oath!.plot > 45 || fealty(s, v) < -20)) add('', `${esc(v.name)} is thinking of leaving you`, 'realm', v.id, 'Ease their oath, pay them, or put a fleet near them.');
-  for (const y of s.systems) if (y.owner > 0 && s.realms[y.owner].liege === r.id && (y.siege > 0 || y.occ)) add('bad', `${y.name}, held by your vassal ${esc(s.realms[y.owner].name)}, is ${y.occ ? 'occupied' : 'under siege'}`, 'sys', y.id);
+  if (!foundBlock(s, r)) add('info', `Your realm is ready to found its ${LAWS[level(r) + 1].name}`, 'screen', 'court', LAWS[level(r) + 1].text);
+  if (governed(s, r.id) > reachOf(s, r) + 1) add('', `${governed(s, r.id)} governed worlds, but you can only watch ${reachOf(s, r)}`, 'screen', 'court', `Only ${n0(100 * grasp(s, r))}% of what governors owe arrives. Raise one of them to vassal, or give worlds to a vassal you have.`);
+  for (const y of s.systems) if (y.owner > 0 && serves(s, y.owner, r.id) && (y.siege > 0 || y.occ)) add('bad', `${y.name}, held by your vassal ${esc(s.realms[y.owner].name)}, is ${y.occ ? 'occupied' : 'under siege'}`, 'sys', y.id);
   if (r.food < 14) add('bad', 'The station is nearly out of food', 'screen', 'station', 'Build Hydroponics, or take a farm world.');
   if (r.fuel < 12) add('bad', 'Fuel is nearly gone', 'sys', r.seat, 'You are buying it at a bad price. Take a gas giant or run fewer reactors.');
   const p = power(s);
@@ -82,7 +87,7 @@ function alerts(s: State): string {
     if (f.until && s.systems[to].owner === r.id) add('bad', `Raiders ${f.path.length ? 'heading for' : 'at'} ${s.systems[to].name}`, 'sys', to, 'They burn a works after a few weeks unless a fleet comes. They only go where none of yours is near.');
   }
   const st = strain(s, r);
-  if (st) add('', `You hold ${st} more than you can grip`, 'screen', 'court', `You can run ${grip(s, r)} systems yourself. Each one past that makes all of them pay less. Install a house on one and it runs itself.`);
+  if (st && (r.autoBuild?.lords === false || st > 2)) add('', `You hold ${st} more than you can grip`, 'screen', 'court', `You can run ${grip(s, r)} systems yourself. Each one past that makes all of them pay less. Install a house on one and it runs itself.`);
   const need = haulersNeeded(s, r);
   if (need > r.haulers + 0.9 && r.haulers >= berths(s)) add('', `Goods are piling up: all ${berths(s)} hauler berths are taken`, 'screen', 'station', 'Three ways out: a Dock on the station (4 berths), a port on a world (3 berths, and faster lanes), or a house installed on a far world.');
   for (const id in r.lords) if (r.lords[id].plot > 45 || loyalty(s, r, Number(id)) < -20) add('', `${s.chars[id].name} is unhappy and may break away`, 'who', id);
@@ -119,7 +124,7 @@ export function mapLeft(s: State): string {
   ${autoBox(s)}
   ${vassals(s, s.player).length ? `<h3>Vassals</h3>${vassalList(s)}` : ''}
   ${borders(s)}
-  ${Object.keys(me(s).lords).length && enemiesOf(s, s.player).length ? `<div class="wrap">${btn('Call the banners', 'banners', '', { tip: 'Loyal lords send their guard to war until peace.' })}</div>` : ''}`;
+  ${Object.keys(me(s).lords).length && enemiesOf(s, s.player).length ? `<div class="wrap">${btn('Call the banners', 'banners', '', { tip: 'Loyal governors send their guard to war until peace.' })}</div>` : ''}`;
 }
 
 // ---- Selection on the map ----------------------------------------------------------------
@@ -133,19 +138,20 @@ export function mapRight(s: State): string {
 function realmPanel(s: State): string {
   const r = me(s), d = direct(s, r.id).length, g = grip(s, r);
   // Every free realm, with its vassals counted in.
-  const all = (id: number) => realmPower(s, id) + vassals(s, id).reduce((n, v) => n + realmPower(s, v.id), 0);
+  const all = (id: number) => realmPower(s, id) + under(s, id).reduce((n, v) => n + realmPower(s, v.id), 0);
   const rivals = Object.values(s.realms).filter(x => x.alive && !x.reaver && !x.liege).sort((a, b) => all(b.id) - all(a.id));
   const top = Math.max(1, ...rivals.map(x => all(x.id)));
   return `<div class="row between"><h2>${esc(r.name)}</h2>${btn('Rename', 'rename', '', { cls: 'mini' })}</div>
   <div class="kv"${tip('Systems you run yourself, out of what your ruler can manage. Stewardship and a Chancery raise it.')}><span>Ruled directly</span><b class="${d > g ? 'bad' : ''}">${d} of ${g}</b></div>
-  <div class="kv"><span>Lords</span><b>${Object.keys(r.lords).length}</b></div>
+  <div class="kv"${tip(`Worlds run by ${Object.keys(r.lords).length} governors, out of those you can keep an eye on. Past that, less and less of their tax arrives. Vassals do not count.`)}><span>Governed worlds</span><b class="${governed(s, r.id) > reachOf(s, r) ? 'bad' : ''}">${governed(s, r.id)} of ${reachOf(s, r)}</b></div>
+  <div class="kv"${tip(LAWS[level(r)].text)}><span>Institutions</span><b>${LAWS[level(r)].name}</b></div>
   <div class="kv"${tip('Realms of their own under your crown. Install a house on a world to make one. Others count three quarters of their land as yours when they decide whether to fear you. You can keep a few oaths well, not many: integrate vassals to make room.')}><span>Vassals</span><b class="${overReach(s, r) ? 'bad' : ''}">${vassals(s, r.id).length} of ${crownReach(s, r)}</b></div>
-  <div class="kv"><span>Under your crown</span><b>${held(s, r.id).length + vassals(s, r.id).reduce((n, v) => n + held(s, v.id).length, 0)} systems</b></div>
+  <div class="kv"><span>Under your crown</span><b>${held(s, r.id).length + under(s, r.id).reduce((n, v) => n + held(s, v.id).length, 0)} systems${under(s, r.id).length > vassals(s, r.id).length ? `, ${under(s, r.id).length} realms` : ''}</b></div>
   <div class="kv"${tip('Worlds a neighbour can only reach by breaking one of your gates, or by a long way round.')}><span>Behind your walls</span><b>${sealed(s, r.id).length} of ${held(s, r.id).length}</b></div>
-  <div class="kv"${tip('Rises with losses. Tired realms fold sooner, and lords start to grumble.')}><span>War weariness</span><b>${n0(r.weary)}</b></div>
+  <div class="kv"${tip('Rises with losses. Tired realms fold sooner, and governors start to grumble.')}><span>War weariness</span><b>${n0(r.weary)}</b></div>
   ${tradeBox(s)}
-  <h3>Who is strong</h3>${rivals.map(x => `<div class="item" data-act="realm" data-a="${x.id}"><div class="grow"><b>${realmDot(x)}</b>${meter(all(x.id), top, 'neutral')}</div><small class="num"${tip(vassals(s, x.id).map(v => realmDot(v)).join('<br>'))}>${held(s, x.id).length} sys${vassals(s, x.id).length ? ` +${vassals(s, x.id).length} vassal${vassals(s, x.id).length > 1 ? 's' : ''}` : ''}</small></div>`).join('')}
-  <h3>Map</h3><div class="soft">${(['food', 'ore', 'fuel', 'trade'] as const).map(k => `<span class="dot" style="--c:${GOOD_COLOR[k]}"></span>${KIND[k]}<br>`).join('')}Moving dots are haulers. T shows the trade roads. Squares around a world are its fortress stages, bars across a lane mean it is closed to enemies.<br><br>Right click a world to build it up. With a fleet selected, right click sends the fleet there.</div>`;
+  <h3>Who is strong</h3>${rivals.map(x => `<div class="item" data-act="realm" data-a="${x.id}"><div class="grow"><b>${realmDot(x)}</b>${meter(all(x.id), top, 'neutral')}</div><small class="num"${tip(under(s, x.id).map(v => `${v.liege === x.id ? '' : '&nbsp;&nbsp;&nbsp;'}${realmDot(v)}`).join('<br>'))}>${held(s, x.id).length} sys${under(s, x.id).length ? ` +${under(s, x.id).length} vassal${under(s, x.id).length > 1 ? 's' : ''}` : ''}</small></div>`).join('')}
+  <h3>Map</h3><div class="soft">${(['food', 'ore', 'fuel', 'trade'] as const).map(k => `<span class="dot" style="--c:${GOOD_COLOR[k]}"></span>${KIND[k]}<br>`).join('')}Moving dots are haulers. T shows the trade roads. Squares around a world are its fortress stages, bars across a lane mean it is closed to enemies, and the wide bands show how far the guns of a fortress reach: worlds on a band cannot be taken while it stands. A small mountain marks a natural stronghold.<br><br>Right click a world to build it up. With a fleet selected, right click sends the fleet there.</div>`;
 }
 /** What the lanes bring in, and what you do with the ones you hold. */
 function tradeBox(s: State): string {
@@ -162,10 +168,10 @@ function sysPanel(s: State, id: number): string {
   const y = s.systems[id], r = me(s), o = s.realms[y.owner], mine = y.owner === s.player, c = s.chars[y.lord];
   const far = jumps(s, r.seat, id), seat = o && !o.reaver && o.seat === id;
   const here = s.fleets.filter(f => f.sys === id && !f.path.length && shipCount(f) >= 1);
-  const kind = richText(y);
+  const kind = `${richText(y)}${y.hold ? `. <span class="warn">Natural stronghold</span>` : ''}`, gun = o && s.systems.find(g => g !== y && gate(g) && crown(s, g.owner) === crown(s, y.owner) && jumps(s, g.id, y.id) <= zoneOf(g));
   let h = `<div class="head"><div class="grow"><h2>${y.name}</h2><small>${kind}</small></div></div>
   <div class="kv"><span>Held by</span><span>${o ? (o.reaver ? realmDot(o) : `<a style="cursor:pointer" data-act="realm" data-a="${o.id}">${realmDot(o)}</a>`) : 'Nobody'}</span></div>
-  ${o?.liege ? `<div class="kv"><span>Vassal of</span><a style="cursor:pointer" data-act="realm" data-a="${o.liege}">${realmDot(s.realms[o.liege])}</a></div>` : ''}${o?.liege === s.player ? `<div class="kv"><span>Ruled by</span>${link(s, ruler(s, o))}</div>` : ''}${c ? `<div class="kv"><span>Lord</span>${link(s, c)}</div>` : ''}
+  ${o?.liege ? `<div class="kv"><span>Vassal of</span><a style="cursor:pointer" data-act="realm" data-a="${o.liege}">${realmDot(s.realms[o.liege])}</a></div>` : ''}${o?.liege === s.player ? `<div class="kv"><span>Ruled by</span>${link(s, ruler(s, o))}</div>` : ''}${c ? `<div class="kv"><span>Governor</span>${link(s, c)}</div>` : ''}
   <div class="kv"><span>Yields</span><b>${yieldOf(s, y).toFixed(1)} ${GIVES[y.kind]}/day</b></div>
   <div class="kv"><span>From your seat</span><b>${far === 0 ? 'your home' : `${far} jump${far > 1 ? 's' : ''}, ${far * JUMP} days`}</b></div>`;
   const roads = passing(s, id);
@@ -173,6 +179,8 @@ function sysPanel(s: State, id: number): string {
     const stuck = s.trade.routes.filter(x => x.cut === id).length, go_ = o && !o.reaver && controls(y) ? (gate(y) ? TOLLS[o.toll].toLowerCase() : o.toll ? 'toll' : 'open') : '';
     h += `<div class="kv"${tip('Trade between other stations and ports that runs through here. A gate here decides who passes.')}><span>Trade roads through here</span><b>${roads.length}${stuck ? ` <span class="bad">${stuck} cut</span>` : ''}${go_ ? ` <small>${go_}</small>` : ''}</b></div>`;
   }
+  if (gun) h += `<div class="kv"${tip('Enemies are held up here, and cannot take this world before that fortress is broken.')}><span>Under the guns of</span><a style="cursor:pointer" data-act="sys" data-a="${gun.id}">${esc(gun.name)}</a></div>`;
+  if (y.hold) h += `<div class="kv"${tip(`${HOLDS[y.hold]} Walls here can go up to a Great Wall.`)}><span>Stronghold</span><b>${y.hold}</b></div>`;
   if (y.occ) h += `<div class="kv"><span>Occupied by</span>${realmDot(s.realms[y.occ])}</div>`;
   if (y.siege > 0 && y.garr > 0 && y.owner && !y.occ) h += '<div class="alert bad">Under siege. The garrison is holding.</div>';
   else if (y.siege > 0) h += `<div class="kv"><span>${y.owner ? 'Siege' : 'Claiming'}</span><b>${n0(y.siege)} of ${siegeDays(s, id)} days</b></div>${meter(y.siege, siegeDays(s, id), 'low')}`;
@@ -184,13 +192,13 @@ function sysPanel(s: State, id: number): string {
     if (y.depot >= 0) h += `<div class="kv"${tip('Feeds fleets up to two jumps away. Haulers fill it on their own.')}><span>Naval base</span><b>${n0(y.depot)} of ${DEPOT_CAP}</b></div>`;
     if (!seat && !y.lord) h += `<div class="kv"${tip('Haulers collect this on their own. When the pile is full, the rest is lost.')}><span>Waiting for haulers</span><b class="${y.pile > PILE_CAP - 5 ? 'bad' : ''}">${n0(y.pile)} of ${PILE_CAP}</b></div>`;
     if (cut.length > 1 && !gate(y)) h += `<div class="alert info" data-act="enter" data-a="${id}">Chokepoint: with a gate here, ${cut.length} of your worlds lie behind it${foeOf(s, id)}</div>`;
-    h += `<div class="row wrap">${btn('Build it up', 'enter', id, { cls: 'primary', tip: 'Or right click the world with no fleet selected, or double click it.' })}${y.plan !== 'fortress' && y.bastion < 6 ? btn('Make it a fortress', 'plan', id, { b: 'fortress', tip: 'Builds walls here by itself whenever there is alloy to spare.' }) : ''}${seat ? btn('Go aboard', 'screen', 'station') : btn(y.lord ? 'Install another house' : 'Install a house', 'grantTo', id, { tip: 'No haulers needed, pays tax, raises guard ships and builds the world with its own money.' })}</div>`;
+    h += `<div class="row wrap">${btn('Build it up', 'enter', id, { cls: 'primary', tip: 'Or right click the world with no fleet selected, or double click it.' })}${y.plan !== 'fortress' && y.bastion < maxOf(y, 'fort') ? btn('Make it a fortress', 'plan', id, { b: 'fortress', tip: 'Builds walls here by itself whenever there is alloy to spare.' }) : ''}${seat ? btn('Go aboard', 'screen', 'station') : btn(y.lord ? 'Install another house' : 'Install a house', 'grantTo', id, { tip: 'No haulers needed, pays tax, raises guard ships and builds the world with its own money.' })}</div>`;
   } else if (!o) h += `<p class="soft wrap">Unclaimed. Park a fleet here for 6 days, and pay ${CLAIM.alloy} alloy and ${CLAIM.credits} credits for the outpost.</p>`;
   else if (o.reaver) h += '<p class="soft wrap">Reavers raid haulers that pass. Beat them, then stay 6 days to claim the system.</p>';
-  if (o?.liege === s.player) {
+  if (o && serves(s, o.id, s.player)) {
     if (y.job) h += `<div class="kv"><span>Building ${BUILD[y.job.kind].name.toLowerCase()}</span><b>${Math.ceil(y.job.left)} days</b></div>`;
     h += `<div class="row wrap">${btn('Your vassal', 'realm', o.id, { cls: 'primary', tip: 'Loyalty, the oath, and what you can ask.' })}${btn('Look closer', 'enter', id, { tip: 'Ask for a fortress here, or pay for one.' })}</div>`;
-  } else if (o && !mine && !o.reaver) h += `${y.garr > 0 && !y.occ ? `<div class="kv"${tip('Your whole fleet against the garrison alone.')}><span>With all you have</span>${siegeText(siegeForecast(y, realmPower(s, s.player)), false)}</div>` : ''}<div class="row wrap">${btn('Look closer', 'enter', id)}</div>`;
+  } else if (o && !mine && !o.reaver) h += `${y.garr > 0 && !y.occ ? `<div class="kv"${tip('Your whole fleet against the garrison alone.')}><span>With all you have</span>${siegeText(siegeForecast(y, realmPower(s, s.player)), false)}</div>` : ''}${buyRow(s, id)}<div class="row wrap">${btn('Look closer', 'enter', id)}</div>`;
   if (here.length) h += `<h3>Fleets here</h3>${here.map(f => (f.realm === s.player ? fleetRow(s, f) : `<div class="item" data-act="fleet" data-a="${f.id}"><div class="grow"><b>${realmDot(s.realms[f.realm], f.name)}</b><small>${Math.round(shipCount(f))} ships${s.chars[f.cmd] ? `, ${esc(fullName(s, s.chars[f.cmd]))}` : ''}</small></div><b class="num">${n0(points(f.ships))}</b></div>`)).join('')}`;
   return h;
 }
@@ -198,7 +206,7 @@ function fleetPanel(s: State, f: Fleet): string {
   const r = s.realms[f.realm], c = s.chars[f.cmd], mine = f.realm === s.player, home = mine ? me(s).seat : r.seat;
   const rows = f.wings.map((w, k) => (w ? `<div class="kv"${tip(`${CLS_USE[k]}<br>${wingTip(k)} per wing`)}><span>${CLS_NAME[k]} ${w > 1 ? `x${w}` : ''}</span><span class="num">${n0(f.ships[k])} ${mine && !f.levy && wingCount(f) > 1 && !f.rout ? btn('detach', 'detach', f.id, { b: k, cls: 'mini', tip: 'Move one wing into a new fleet' }) : ''}</span></div>` : '')).join('');
   let h = `<div class="head">${c ? `<span data-act="who" data-a="${c.id}" style="cursor:pointer">${charFace(s, c, 52)}</span>` : ''}<div class="grow"><h2>${esc(f.name)}</h2><small>${c ? `${esc(fullName(s, c))}, command ${c.skills.command}` : 'No commander'}</small></div></div>
-  <div class="kv"${tip('Ships, times supply, times the commander, less tiredness.')}><span>Strength</span><b>${n0(fleetPower(s, f))}</b></div>`;
+  <div class="kv"${tip('Ships, times supply, commander and flagship, less tiredness.')}><span>Strength</span><b>${n0(fleetPower(s, f))}</b></div>`;
   if (!mine) {
     // Anyone of ours who could go after it, the nearest first.
     const able = hostile(s, f.realm, s.player) && !f.rout ? s.fleets.filter(o => o.realm === s.player && !o.fort && !o.rout && !o.levy).sort((a, b) => jumps(s, a.sys, f.sys) - jumps(s, b.sys, f.sys)).slice(0, 4) : [];
@@ -208,9 +216,12 @@ function fleetPanel(s: State, f: Fleet): string {
   h += `<div class="kv"${tip('Food and fuel aboard. Below a third the fleet fights worse, down to half strength. Empty, it loses ships.')}><span>Supply</span><b>${n0(f.supply)} of ${n0(supplyCap(f))}, ${Math.floor(f.supply / Math.max(0.01, eats))} days</b></div>${meter(supplyFrac(f) * 100)}
   <small>${fedHere(s, f) ? `Fills up from your stores here. Abroad it would last ${Math.floor(f.supply / away)} days.` : dep ? `Fills up from the naval base at ${dep.name}.` : atHome(s, f) ? 'On friendly ground, but nothing to load here.' : 'Away from home, living on what it carries. Haulers follow it when they can.'}</small>
   <div class="wrap kv"${tip('Battles wear crews out, the winner too. Spent, a fleet fights 35% worse. It recovers fastest at your station or a naval base, so a fresh second fleet is worth more than its size.')}><span>Crews</span><b class="${f.worn > 0.5 ? 'bad' : f.worn > 0.2 ? 'warn' : ''}">${f.worn > 0.7 ? 'spent' : f.worn > 0.4 ? 'worn' : f.worn > 0.12 ? 'tired' : 'fresh'}${f.worn > 0.02 ? `, -${n0(f.worn * 35)}%` : ''}</b></div>
+  <div class="kv"${tip('Crews and repairs, every day. Titans cost about a third of it while they lie at home or in a naval base.')}><span>Costs</span><b>${payOf(s, f).toFixed(1)} credits/day</b></div>
+  ${screened(f.ships) < 0.97 ? `<div class="alert" style="cursor:default">Too few small ships around the great ones. Left to the captains they fight at ${n0(100 * screened(f.ships))}%. Add cruisers, frigates or carriers.</div>` : ''}
+  ${flagship(f.ships) > 1 ? `<div class="kv"${tip('A titan makes every ship around it fight harder, as long as it is well screened. A second one adds a little more, a third nothing.')}><span>Flagship</span><b class="ok">+${n0(100 * flagship(f.ships) - 100)}%</b></div>` : ''}
   ${backup(s, f)}
   <h3>Wings</h3>${rows}
-  <div class="row wrap">${btn('Commander', 'pickCmd', f.id, { off: f.levy ? 'Led by the lord who raised it' : '' })}${btn(f.post >= 0 ? 'Stand down' : 'Guard here', 'guard', f.id, { cls: f.post >= 0 ? 'on' : '', off: f.levy || f.rout ? 'Not this one' : '', tip: `Key G. It stays around ${s.systems[f.path[f.path.length - 1] ?? f.sys].name}, meets raiders and sieges within ${GUARD} jumps when it can win, and goes back to its post.` })}${btn('Build ships', 'yard', '', { tip: 'Order wings. Key B.' })}${btn('Go home', 'home', f.id, { off: f.rout ? 'Falling back' : f.sys === home && !f.path.length ? 'Already home' : '' })}${(f.path.length || f.chase) && !f.rout ? btn('Stop', 'halt', f.id) : ''}
+  <div class="row wrap">${btn('Commander', 'pickCmd', f.id, { off: f.levy ? 'Led by the governor who raised it' : '' })}${btn(f.post >= 0 ? 'Stand down' : 'Guard here', 'guard', f.id, { cls: f.post >= 0 ? 'on' : '', off: f.levy || f.rout ? 'Not this one' : '', tip: `Key G. It stays around ${s.systems[f.path[f.path.length - 1] ?? f.sys].name}, meets raiders and sieges within ${GUARD} jumps when it can win, and goes back to its post.` })}${btn('Build ships', 'yard', '', { tip: 'Order wings. Key B.' })}${btn('Go home', 'home', f.id, { off: f.rout ? 'Falling back' : f.sys === home && !f.path.length ? 'Already home' : '' })}${(f.path.length || f.chase) && !f.rout ? btn('Stop', 'halt', f.id) : ''}
   ${btn('Split in half', 'half', f.id, { off: wingCount(f) < 2 || f.levy || f.rout ? 'Cannot be split' : '' })}${other.map(o => btn(`Join ${esc(o.name)}`, 'merge', f.id, { b: o.id })).join('')}
   ${btn(f.auto ? 'Take command back' : 'Let them decide', 'auto', f.id, { cls: f.auto ? 'on' : '', tip: 'The commander moves on their own: defends in peace, attacks in war.' })}${f.levy ? btn('Send them home', 'disband', f.id) : ''}</div>`;
   const prey = f.chase ? s.fleets.find(o => o.id === f.chase) : undefined;
@@ -234,6 +245,8 @@ export function hoverTip(s: State, id: number, path: number[] | null): string {
   let h = `<b>${y.name}</b><br>${KIND[y.kind]}${o ? `, ${esc(o.name)}` : ', unclaimed'}${o?.liege ? `<br>Vassal of ${the(s.realms[o.liege].name)}` : ''}`;
   const foes = s.fleets.filter(x => x.sys === id && !x.path.length && x.realm !== s.player && hostile(s, x.realm, s.player));
   if (o && !o.reaver && !own(s, o.id)) { const f2 = front(s, o.id, s.player); if (f2.sys.includes(id)) h += `<br>Their strength near here ${n0(f2.cover)}`; }
+  if (o && !own(s, o.id) && covered(s, y, s.player)) h += '<br><span class="warn">Cannot be taken while the fortress next to it stands</span>';
+  if (y.hold) h += `<br>Natural stronghold: ${y.hold}`;
   if (y.bastion && o) {
     h += `<br>${fortName(y)}, garrison ${n0(y.garr)}`;
     if (!own(s, o.id) && !y.occ && y.garr > 0) { const q = siegeForecast(y, f && f.realm === s.player ? fleetPower(s, f) : realmPower(s, s.player)); h += `<br>${f ? esc(f.name) : 'All you have'}: ${siegeText(q, false)}`; }
@@ -363,7 +376,7 @@ Object.assign(acts, {
   setCmd: (a: string, b: string) => { const f = fl(a); if (f) command(G.s, f, Number(b)); close(); },
   revoke: (a: string) => {
     const s = G.s, y = s.systems[Number(a)], c = s.chars[y.lord];
-    if (c) open(() => `<h2>Take ${y.name} from ${esc(c.name)}?</h2><div class="faces wrap">${fig(s, c)}</div><p>${esc(c.name)} will hold it against you for years (-40), and your other lords will like you less.</p><div class="row end">${btn('Keep things as they are', 'close')}${btn('Take it back', 'revokeYes', a, { cls: 'danger' })}</div>`, 'small');
+    if (c) open(() => `<h2>Take ${y.name} from ${esc(c.name)}?</h2><div class="faces wrap">${fig(s, c)}</div><p>${esc(c.name)} will hold it against you for years (-40), and your other governors will like you less.</p><div class="row end">${btn('Keep things as they are', 'close')}${btn('Take it back', 'revokeYes', a, { cls: 'danger' })}</div>`, 'small');
   },
   revokeYes: (a: string) => { revoke(G.s, me(G.s), Number(a)); close(); },
 });

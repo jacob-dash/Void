@@ -24,5 +24,5 @@ export function autoBox(s: State): string {
 }
 acts.autoBuild = a => {
   const r = me(G.s), now = r.autoBuild ?? { worlds: false, ships: false, rooms: false }, all = KINDS.every(k => now[k]);
-  r.autoBuild = a === 'all' ? { worlds: !all, ships: !all, rooms: !all } : { ...now, [a]: !now[a as Kind] };
+  r.autoBuild = a === 'all' ? { ...now, worlds: !all, ships: !all, rooms: !all } : { ...now, [a]: !now[a as Kind] };
 };

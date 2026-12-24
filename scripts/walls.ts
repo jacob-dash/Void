@@ -3,8 +3,8 @@
 // Every galaxy runs ten years, then the same war is fought four times: the player's realm loses
 // 80% of its fleet, a neighbour attacks, and the best crossing towards them has a different wall.
 import { YEAR, held, realmPower, warBetween } from '../src/dynasty/core.ts';
-import { newState } from '../src/dynasty/gen.ts';
-import { finishBuild, garrCap, shield } from '../src/dynasty/worlds.ts';
+import { HOLDS, newState } from '../src/dynasty/gen.ts';
+import { FORT_PLAIN, finishBuild, garrCap, shield } from '../src/dynasty/worlds.ts';
 import { startWar } from '../src/dynasty/war.ts';
 import { tick } from '../src/dynasty/sim.ts';
 
@@ -21,7 +21,8 @@ for (let seed = 1; seed <= n; seed++) {
   if (!at) continue;
   LEVELS.forEach((lvl, i) => {
     const s = structuredClone(base), y = s.systems[at.y.id], foe = at.v.foe;
-    y.bastion = 0; while (y.bastion < lvl) finishBuild(y, 'fort');
+    // The two greatest walls only stand on a natural stronghold.
+    y.bastion = 0; if (lvl > FORT_PLAIN) y.hold ??= Object.keys(HOLDS)[0]; while (y.bastion < lvl) finishBuild(y, 'fort');
     y.garr = garrCap(y);
     for (const f of s.fleets) if (f.realm === me) f.ships = f.ships.map(v => v * 0.2);
     s.pacts = s.pacts.filter(p => !p.includes(me) && !p.includes(foe));

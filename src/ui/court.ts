@@ -2,7 +2,7 @@
 // Nobody from another realm appears here, unless they are in your cells.
 
 import {
-  POSTS, adult, age, direct, fullName, grip, me, ruler, seatOf, seated, yearText, type Char, type Post, type State,
+  POSTS, adult, age, direct, fullName, governed, grasp, grip, reachOf, me, ruler, seatOf, seated, yearText, type Char, type Post, type State,
 } from '../dynasty/core.ts';
 import { POST_IDS } from '../dynasty/actions.ts';
 import { COURT_COST, courtBlock, holdCourt } from '../dynasty/events.ts';
@@ -12,17 +12,18 @@ import { G, acts, btn, esc, meter, open, signed, tip, toast, tone, the } from '.
 import { lordLine } from './panels.ts';
 import { card, ours } from './people.ts';
 import { crownState, vassalList } from './crown.ts';
+import { claimsHere, nextGen } from './affairs.ts';
 import { charFace } from './portrait.ts';
 
 const person = (s: State, c: Char, note = '') => `<div class="person ${G.who === c.id ? 'on' : ''}" data-act="who" data-a="${c.id}">${charFace(s, c, 56)}<b>${esc(c.name)}</b><small class="dim">${c.died ? yearText(c.died).slice(0, 5) : age(s, c)}${note ? `, ${note}` : ''}</small></div>`;
 const noteOf = (s: State, c: Char) => {
   const r = me(s), p = seatOf(r, c.id);
-  return c.id === r.ruler ? 'you' : c.heldBy ? 'held' : c.id === heirs(s, r)[0]?.id ? 'heir' : p ? POSTS[p].name : r.lords[c.id] ? 'lord' : '';
+  return c.id === r.ruler ? 'you' : c.heldBy ? 'held' : c.id === heirs(s, r)[0]?.id ? 'heir' : p ? POSTS[p].name : r.lords[c.id] ? 'governor' : '';
 };
 
 function council(s: State): string {
   const r = me(s), no = courtBlock(s);
-  return `<div class="row between"><h3>Your council</h3>${btn(`Hold court (${COURT_COST} cr)`, 'holdCourt', '', { off: no, cls: 'mini', tip: 'Once a year. Your lords and council feel heard (+9), and somebody brings you a matter to settle.' })}</div>
+  return `<div class="row between"><h3>Your council</h3>${btn(`Hold court (${COURT_COST} cr)`, 'holdCourt', '', { off: no, cls: 'mini', tip: 'Once a year. Your governors and council feel heard (+9), and somebody brings you a matter to settle.' })}</div>
   <div class="seats">${POST_IDS.map(p => {
     const c = seated(s, r, p), d = POSTS[p];
     return `<div class="seat ${c ? '' : 'empty'}" data-act="pickSeat" data-a="${p}"${tip(d.text)}><small>${d.name}</small>${c ? `${charFace(s, c, 64)}<b>${esc(c.name)}</b><small>${d.skill} ${c.skills[d.skill]}</small>` : '<div class="gapface">?</div><b>Empty</b><small>click to fill</small>'}</div>`;
@@ -30,6 +31,7 @@ function council(s: State): string {
 }
 function lords(s: State): string {
   const r = me(s), d = direct(s, r.id).length, g = grip(s, r), free = direct(s, r.id).filter(y => y.id !== r.seat);
+  const n = governed(s, r.id), reach = reachOf(s, r);
   const list = Object.keys(r.lords).map(Number).map(id => ({ id, c: s.chars[id], v: loyalty(s, r, id), l: r.lords[id] }));
   type Row = typeof list[number];
   const row = ({ id, c, v, l }: Row) => {
@@ -38,10 +40,12 @@ function lords(s: State): string {
   };
   const group = (name: string, why: string, f: (x: Row) => boolean) => { const a = list.filter(f).sort((x, y) => x.v - y.v); return a.length ? `<h3${tip(why)}>${name}</h3>${a.map(row).join('')}` : ''; };
   const plot = (x: Row) => x.l.plot > 45 || x.v < 0;
-  return `<div class="row between"><h2 style="font-size:16px">Vassals of ${the(r.name)}</h2>${btn('Rename', 'rename', '', { cls: 'mini' })}</div>${crownState(s)}${vassalList(s) || '<small>None yet. Install a house on a world, or raise a lord, and they rule it under your crown.</small>'}
-  <div class="row between wrap"><h2 style="font-size:16px">Lords of your own realm</h2><small${tip('Systems you run yourself, out of what you can manage. The rest need a lord.')}>You rule <b class="${d > g ? 'bad' : ''}">${d} of ${g}</b> yourself</small></div>
+  return `<div class="row between"><h2 style="font-size:16px">Vassals of ${the(r.name)}</h2>${btn('Rename', 'rename', '', { cls: 'mini' })}</div>${crownState(s)}${vassalList(s) || '<small>None yet. Install a house on a world, or raise a governor, and they rule it under your crown.</small>'}
+  <div class="row between wrap"><h2 style="font-size:16px">Governors</h2><small${tip('Systems you run yourself, out of what you can manage. The rest need a governor.')}>You rule <b class="${d > g ? 'bad' : ''}">${d} of ${g}</b> yourself</small></div>
+  <div class="kv"${tip('Governed worlds somebody at your court can keep an eye on. Every one past that costs 6% of what all governors pay. Stewardship, a Chancery and institutions raise it. Land beyond it is better off with a vassal: vassals do not count.')}><span>Governed worlds</span><b class="${n > reach ? 'bad' : ''}">${n} of ${reach}${n > reach ? `, only ${Math.round(100 * grasp(s, r))}% of their tax arrives` : ''}</b></div>
+  <div class="check top ${r.autoBuild?.lords !== false ? 'on' : ''}" data-act="autoLords"><i></i><div class="grow">Appoint governors by itself<small>When you hold more worlds than you can run, the farthest goes to a content governor next door, or to the best person free.</small></div></div>
   ${group('Plotting', 'Unhappy enough to leave. The bar fills until they act.', plot)}${group('Wavering', 'They serve, but a friend could talk them round.', x => !plot(x) && x.v < 35)}${group('Loyal', 'Happy to stay, whoever asks.', x => !plot(x) && x.v >= 35)}
-  ${list.length ? '' : '<small>Nobody yet.</small>'}
+  ${list.length ? '' : '<small>Nobody yet.</small>'}${claimsHere(s)}
   ${free.length ? `<div class="row wrap"><small>Install a house on:</small>${free.map(y => btn(y.name, 'grantTo', y.id, { cls: 'mini' })).join('')}</div>` : ''}`;
 }
 function tree(s: State): string {
@@ -68,7 +72,7 @@ function tree(s: State): string {
 
 export function courtPage(s: State): string {
   const c = ours(s, s.chars[G.who]) ? s.chars[G.who] : ruler(s, me(s));
-  return `<div class="court"><section>${council(s)}${lords(s)}</section><section>${tree(s)}</section><section>${card(s, c)}</section></div>`;
+  return `<div class="court"><section>${council(s)}${lords(s)}</section><section>${nextGen(s)}${tree(s)}</section><section>${card(s, c)}</section></div>`;
 }
 export function logPage(s: State): string {
   const list = s.log.filter(l => !G.mine || l.mine).slice().reverse();
@@ -77,13 +81,14 @@ export function logPage(s: State): string {
 
 Object.assign(acts, {
   mine: (a: string) => { G.mine = !!a; },
+  autoLords: () => { const r = me(G.s); r.autoBuild = { worlds: false, ships: false, rooms: false, ...r.autoBuild, lords: r.autoBuild?.lords === false }; },
   holdCourt: () => { const no = holdCourt(G.s); if (no) toast(no, 'no'); else if (!G.s.events.length) toast('You open the hall. For once, nobody has a complaint.'); },
   pickSeat: (a: string) => open(() => {
     const s = G.s, r = me(s), p = a as Post, d = POSTS[p], now = seated(s, r, p);
     const list = court(s, r.id).filter(c => adult(s, c) && !c.heldBy && c.id !== r.ruler).sort((x, y) => y.skills[d.skill] - x.skills[d.skill]).slice(0, 12);
     return `<h2>Who should be ${d.name}?</h2><p>${d.text}${now ? ` ${esc(now.name)} would resent being replaced (-22).` : ''}</p><div class="list">${list.map(c => {
       const at = seatOf(r, c.id);
-      return `<div class="item ${now === c ? 'on' : ''}" data-act="seat" data-a="${p}" data-b="${c.id}">${charFace(s, c, 44)}<div class="grow"><b>${esc(fullName(s, c))}</b><small>${c.traits.join(', ')}${at ? ` · now ${POSTS[at].name}` : ''}${r.lords[c.id] ? ` · lord, loyalty ${signed(loyalty(s, r, c.id))}` : ''}</small></div><b>${c.skills[d.skill]}</b></div>`;
-    }).join('')}</div><p>A seat is worth +18 with a lord for as long as they hold it, so the best person and the angriest one are not always the same.</p>${now ? `<div class="row end">${btn('Leave it empty', 'seat', p, { b: 0, cls: 'danger' })}</div>` : ''}`;
+      return `<div class="item ${now === c ? 'on' : ''}" data-act="seat" data-a="${p}" data-b="${c.id}">${charFace(s, c, 44)}<div class="grow"><b>${esc(fullName(s, c))}</b><small>${c.traits.join(', ')}${at ? ` · now ${POSTS[at].name}` : ''}${r.lords[c.id] ? ` · governor, loyalty ${signed(loyalty(s, r, c.id))}` : ''}</small></div><b>${c.skills[d.skill]}</b></div>`;
+    }).join('')}</div><p>A seat is worth +18 with a governor for as long as they hold it, so the best person and the angriest one are not always the same.</p>${now ? `<div class="row end">${btn('Leave it empty', 'seat', p, { b: 0, cls: 'danger' })}</div>` : ''}`;
   }),
 });

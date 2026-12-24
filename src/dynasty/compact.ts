@@ -3,24 +3,25 @@
 // and is listened to, a weak one is swallowed, so they arm, and they find each other.
 
 import {
-  YEAR, alive, chance, clamp, crown, enemiesOf, has, held, log, near, points, queueEvent, realmPower, ruler, seated, vassals, warBetween,
+  YEAR, alive, chance, clamp, crown, enemiesOf, governed, has, held, log, near, points, queueEvent, reachOf, realmPower, ruler, seated, vassals, warBetween,
   type Bloc, type Realm, type State,
 } from './core.ts';
 import { inLaw, opinion, remember } from './people.ts';
-import { TRIBUTE, fealty, unbind } from './vassals.ts';
+import { lawTick, level, shake } from './law.ts';
+import { TRIBUTE, holdMax, patrons, place, fealty, unbind } from './vassals.ts';
 import { joinWar, kneel, startWar } from './war.ts';
 
 // ---- How far a crown reaches -----------------------------------------------------------------
 
 /** Oaths a crown can keep: what makes this grow is a realm of your own, not more oaths. */
 export function crownReach(s: State, r: Realm): number {
-  return 2 + Math.floor((ruler(s, r)?.skills.charm ?? 4) / 5) + Math.floor(held(s, r.id).length / 5) + (seated(s, r, 'envoy') ? 1 : 0);
+  return 2 + Math.floor((ruler(s, r)?.skills.charm ?? 4) / 5) + Math.floor(held(s, r.id).length / 5) + (seated(s, r, 'envoy') ? 1 : 0) + Math.floor((r.law?.level ?? 0) / 2);
 }
-export const overReach = (s: State, r: Realm) => Math.max(0, vassals(s, r.id).length - crownReach(s, r));
+export const overReach = (s: State, r: Realm) => r.liege ? 0 : Math.max(0, vassals(s, r.id).length - crownReach(s, r));
 /** A vassal's own strength against the crown's. From about a third up they are hard to press. */
 export const standing = (s: State, v: Realm) => realmPower(s, v.id) / Math.max(250, realmPower(s, v.liege));
 /** The share of what a vassal makes that really arrives. */
-export const dues = (s: State, v: Realm) => TRIBUTE[v.oath!.tax] * (1 - clamp((standing(s, v) - 0.35) * 0.8, 0, 0.6)) * Math.max(0.4, 1 - 0.1 * overReach(s, s.realms[v.liege]));
+export const dues = (s: State, v: Realm) => TRIBUTE[v.oath!.tax] * (1 - clamp((standing(s, v) - 0.35) * 0.8, 0, 0.6)) * Math.max(0.4, 1 - 0.1 * overReach(s, s.realms[v.liege])) * (1 + 0.05 * level(s.realms[crown(s, v.id)]));
 
 // ---- Drawing a vassal into the realm ------------------------------------------------------------
 
@@ -32,8 +33,10 @@ export const charter = (s: State, r: number) => (s.told[`charter${r}`] ?? 0) - s
 export function mergeRate(s: State, v: Realm): number {
   const top = s.realms[v.liege], q = fealty(s, v);
   if (q < 0) return 0;
-  return 2.4 + 0.17 * (seated(s, top, 'steward')?.skills.steward ?? 0) + (v.dyn === top.dyn || inLaw(s, ruler(s, v), ruler(s, top)) ? 1.2 : 0) + q / 60 + (held(s, v.id).length === 1 ? 1.2 : 0);
+  return (2.4 + 0.17 * (seated(s, top, 'steward')?.skills.steward ?? 0) + (v.dyn === top.dyn || inLaw(s, ruler(s, v), ruler(s, top)) ? 1.2 : 0) + q / 60 + (held(s, v.id).length === 1 ? 1.2 : 0)) / crowded(s, top);
 }
+/** More governed worlds than anybody can keep an eye on: drawing in still more takes longer and longer. */
+export const crowded = (s: State, top: Realm) => 1 + 0.2 * Math.max(0, governed(s, top.id) - reachOf(s, top));
 /** How many vassals can be drawn in at once: a big realm swallows faster. */
 export const mergeRoom = (s: State, r: Realm) => 1 + ((seated(s, r, 'steward')?.skills.steward ?? 0) >= 8 ? 1 : 0) + Math.floor(held(s, r.id).length / 12);
 export function mergeBlock(s: State, v: Realm): string {
@@ -109,12 +112,18 @@ export function leaveBloc(s: State, r: Realm, id: number): void {
 export function crownTick(s: State, r: Realm, own: boolean): void {
   const vs = vassals(s, r.id);
   for (const v of vs) { v.oath!.dues = dues(s, v); mergeTick(s, v); }
-  if (own) aiMerge(s, r);
-  blocTick(s, r, own);
+  if (own) {
+    aiMerge(s, r);
+    // Too many oaths: the weakest is handed to a neighbour of its own kind.
+    if (!r.liege && (overReach(s, r) || (vs.length > 2 && chance(s, 0.05)))) for (const v of vs.slice().sort((a, b) => realmPower(s, a.id) - realmPower(s, b.id))) { const p = v.liege === r.id ? patrons(s, v)[0] : undefined; if (p) { place(s, v, p); break; } }
+  }
+  if (!r.liege) { lawTick(s, r, own); blocTick(s, r, own); }
 }
 function aiMerge(s: State, r: Realm): void {
   if (merging(s, r).length >= mergeRoom(s, r) || r.credits < 90 || enemiesOf(s, r.id).length || !chance(s, has(ruler(s, r), 'patient') ? 0.12 : 0.07)) return;
-  const v = vassals(s, r.id).filter(x => !mergeBlock(s, x)).sort((a, b) => fealty(s, b) - fealty(s, a))[0];
+  // A content vassal is worth more than its land. Drawn in only to make room, or when there is hardly a realm left.
+  const full = vassals(s, r.id).length >= (r.liege ? holdMax(s, r) : crownReach(s, r));
+  const v = vassals(s, r.id).filter(x => (full || held(s, x.id).length === 1) && !mergeBlock(s, x)).sort((a, b) => fealty(s, b) - fealty(s, a))[0];
   if (v) startMerge(s, v);
 }
 function blocTick(s: State, r: Realm, own: boolean): void {
@@ -132,7 +141,7 @@ function blocTick(s: State, r: Realm, own: boolean): void {
   if (!r.bloc) { log(s, 'realm', `The vassals of ${r.name} go their own ways again.`, r.id === s.player); return; }
   for (const v of vs) if (v.alive && !b.members.includes(v.id) && pull(s, v) > JOIN && fealty(s, v) < 30 && chance(s, 0.3)) b.members.push(v.id);
   const q = blocRatio(s, r);
-  b.heat = clamp(b.heat + clamp((q - 0.4) * 13, -5, 8) + (enemiesOf(s, r.id).length ? 2 : 0) + Math.min(5, overReach(s, r)), 0, 100);
+  b.heat = clamp(b.heat + clamp((q - 0.4) * 13, -5, 8) + (enemiesOf(s, r.id).length ? 2 : 0) + Math.min(5, overReach(s, r)) - 0.8 * level(r), 0, 100);
   if (b.heat < 100) return;
   if (!own) {
     if (b.asked && s.day - b.asked < 2 * YEAR) riseUp(s, r);
@@ -177,6 +186,7 @@ export function riseUp(s: State, r: Realm): void {
   const ids = b.members.filter(id => s.realms[id]?.alive && s.realms[id].liege === r.id), lead = ids.includes(b.leader) ? b.leader : ids[0], name = blocName(s, r);
   r.bloc = null;
   if (!ids.length) return;
+  shake(s, r, 50);
   for (const id of ids) unbind(s.realms[id]);
   for (const id of ids) for (const k of ids) if (id < k && !s.pacts.some(p => p.includes(id) && p.includes(k))) s.pacts.push([id, k]);
   log(s, 'realm', `The ${name} rises against ${r.name}: ${ids.map(id => s.realms[id].name).join(', ')}.`, true);

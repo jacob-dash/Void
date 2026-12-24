@@ -2,7 +2,7 @@
 // it closes the lanes through its system, and it makes whoever wants in pay for it.
 
 import {
-  alive, allied, clamp, crown, fleetPower, hostile, jumps, log, near, neighbours, points, route, shipCount,
+  alive, allied, clamp, crown, serves, fleetPower, hostile, jumps, log, near, neighbours, points, route, shipCount,
   type Build, type Char, type Fleet, type Plan, type Realm, type State, type Sys,
 } from './core.ts';
 import { buildWings, makeFleet } from './gen.ts';
@@ -10,40 +10,52 @@ import { buildWings, makeFleet } from './gen.ts';
 export interface FortLevel { name: string; text: string; cap: number; alloy: number; days: number }
 /** Index = level. Each stage does something the one before did not. */
 export const FORT: FortLevel[] = [
-  { name: 'Open', text: 'Nothing stands here.', cap: 0, alloy: 0, days: 0 },
+  { name: 'Open', text: 'Only the local militia. It stops fleets weaker than itself and shoots them to pieces, no more.', cap: 100, alloy: 0, days: 0 },
   { name: 'Watch post', text: 'A small garrison that has to be fought down before the world can fall.', cap: 200, alloy: 40, days: 15 },
-  { name: 'Gate', text: 'Closes the lanes: enemies cannot fly past, they have to stop and take it.', cap: 600, alloy: 60, days: 20 },
+  { name: 'Gate', text: 'Closes the lanes. Your worlds one jump around it are under its guns: enemies there can only go on to the fortress or back, and cannot take those worlds until it is broken.', cap: 600, alloy: 60, days: 20 },
   { name: 'Gun line', text: 'Your beaten fleets fall back under its guns: 40% of the losses saved within two jumps.', cap: 1100, alloy: 90, days: 28 },
   { name: 'Minefields', text: 'Every enemy fleet loses 8% of its ships the moment it arrives.', cap: 1900, alloy: 130, days: 36 },
-  { name: 'Citadel', text: 'The garrison recovers twice as fast after an attack.', cap: 3000, alloy: 180, days: 45 },
-  { name: 'Great Wall', text: 'Besiegers lose half as much again, every day.', cap: 4500, alloy: 240, days: 60 },
+  { name: 'Citadel', text: 'Its guns reach two jumps, and the garrison recovers twice as fast. Only on a natural stronghold.', cap: 3000, alloy: 180, days: 45 },
+  { name: 'Great Wall', text: 'Besiegers lose half as much again, every day. It takes the greatest fleets in the galaxy to break one. Only on a natural stronghold.', cap: 4500, alloy: 240, days: 60 },
 ];
 export const FORT_MAX = FORT.length - 1;
+/** How far walls go on ordinary ground. */
+export const FORT_PLAIN = 4;
 export const WORKS_MAX = 4;
 export const BUILD: Record<Build, { name: string; max: number; text: string }> = {
   fort: { name: 'Fortress', max: FORT_MAX, text: 'Garrison, guns and a closed lane.' },
   works: { name: 'Works', max: WORKS_MAX, text: '+40% yield each.' },
   base: { name: 'Naval base', max: 1, text: 'Stores supply for fleets here and up to two jumps out. Fleets rest and refit here, and new wings can muster here.' },
+  foundry: { name: 'Foundry', max: 1, text: 'Smelts on the spot: 0.3 alloy a day, 0.5 on an ore world, half of that under a governor. No haulers.' },
+  yard: { name: 'Shipyard', max: 1, text: 'All your wings build 25% faster, for up to four shipyards.' },
+  barracks: { name: 'Barracks', max: 1, text: 'Garrison 30% larger, and it recovers twice as fast.' },
+  academy: { name: 'Academy', max: 1, text: 'Everyone in training under you learns half as fast again.' },
   port: { name: 'Port', max: 1, text: 'Haulers fly twice as fast within two jumps, 3 more berths, and credits for every lane that meets here.' },
 };
 export const BUILDS = Object.keys(BUILD) as Build[];
-export const levelOf = (y: Sys, k: Build) => (k === 'fort' ? y.bastion : k === 'works' ? y.works : k === 'base' ? (y.depot >= 0 ? 1 : 0) : y.port);
-/** How much fits on a world. This is what makes them different from each other. */
-export const sites = (s: State, y: Sys) => (s.realms[y.owner]?.seat === y.id ? 12 : 6 + y.rich);
-export const used = (y: Sys) => y.bastion + y.works + (y.depot >= 0 ? 1 : 0) + y.port;
+export const has = (y: Sys, k: Build) => !!y.extra?.includes(k);
+export const levelOf = (y: Sys, k: Build) => (k === 'fort' ? y.bastion : k === 'works' ? y.works : k === 'base' ? (y.depot >= 0 ? 1 : 0) : k === 'port' ? y.port : has(y, k) ? 1 : 0);
+/** How high this building can go here: the two greatest walls need a natural stronghold. */
+export const maxOf = (y: Sys, k: Build) => (k === 'fort' ? (y.hold ? FORT_MAX : Math.max(FORT_PLAIN, y.bastion)) : BUILD[k].max);
+/** Buildings of this kind a realm has working. */
+export const count = (s: State, r: number, k: Build) => s.systems.reduce((n, y) => n + (y.owner === r && !y.occ && levelOf(y, k) > 0 ? 1 : 0), 0);
+/** Building slots. One building takes one slot and is improved where it stands, so what you leave out matters. */
+export const sites = (s: State, y: Sys) => (s.realms[y.owner]?.seat === y.id ? 6 : 2 + Math.min(3, y.rich));
+export const used = (y: Sys) => BUILDS.reduce((n, k) => n + (levelOf(y, k) > 0 ? 1 : 0), 0);
 
+const PRICE = { base: { alloy: 45, credits: 20, days: 20 }, port: { alloy: 50, credits: 40, days: 25 }, foundry: { alloy: 80, credits: 50, days: 30 }, yard: { alloy: 90, credits: 60, days: 35 }, barracks: { alloy: 70, credits: 40, days: 25 }, academy: { alloy: 60, credits: 80, days: 30 } };
 export function buildCost(y: Sys, k: Build): { alloy: number; credits: number; days: number } {
   if (k === 'fort') { const f = FORT[Math.min(FORT_MAX, y.bastion + 1)]; return { alloy: f.alloy, credits: Math.round(f.alloy * 0.4), days: f.days }; }
   if (k === 'works') return { alloy: Math.round(14 + 21 * (y.works + 1)), credits: Math.round(12 + 18 * (y.works + 1)), days: 15 + 5 * y.works };
-  return k === 'base' ? { alloy: 45, credits: 20, days: 20 } : { alloy: 50, credits: 40, days: 25 };
+  return PRICE[k as keyof typeof PRICE];
 }
 /** Why this cannot be started here right now ('' if it can). */
 export function buildBlock(s: State, r: Realm, y: Sys, k: Build, free = false): string {
-  if (y.owner !== r.id && s.realms[y.owner]?.liege !== r.id) return 'Not yours';
+  if (y.owner !== r.id && !serves(s, y.owner, r.id)) return 'Not yours';
   if (y.occ) return 'Occupied by the enemy';
-  if (levelOf(y, k) >= BUILD[k].max) return 'Fully built';
+  if (levelOf(y, k) >= maxOf(y, k)) return k === 'fort' && y.bastion < FORT_MAX ? 'Higher walls need a natural stronghold' : 'Fully built';
   if (y.job) return `Busy with the ${BUILD[y.job.kind].name.toLowerCase()}`;
-  if (used(y) >= sites(s, y)) return 'No room left on this world';
+  if (!levelOf(y, k) && used(y) >= sites(s, y)) return 'Every slot is taken';
   if (free) return '';
   const c = buildCost(y, k);
   return r.alloy < c.alloy ? `Needs ${c.alloy} alloy` : r.credits < c.credits ? `Needs ${c.credits} credits` : '';
@@ -57,25 +69,33 @@ export function startBuild(s: State, r: Realm, y: Sys, k: Build): string {
   return '';
 }
 export function finishBuild(y: Sys, k: Build): void {
-  if (k === 'fort') y.bastion = Math.min(FORT_MAX, y.bastion + 1);
+  if (k === 'fort') y.bastion = Math.min(maxOf(y, 'fort'), y.bastion + 1);
   else if (k === 'works') y.works = Math.min(WORKS_MAX, y.works + 1);
   else if (k === 'base') y.depot = Math.max(0, y.depot);
-  else y.port = 1;
+  else if (k === 'port') y.port = 1;
+  else if (!has(y, k)) y.extra = [...(y.extra ?? []), k];
+}
+/** Tear a building down to free its slot. Nothing comes back. */
+export function raze(y: Sys, k: Build): void {
+  if (k === 'fort') { y.bastion = 0; y.garr = Math.min(y.garr, garrCap(y)); } else if (k === 'works') y.works = 0;
+  else if (k === 'base') y.depot = -1; else if (k === 'port') y.port = 0;
+  else { y.extra = y.extra?.filter(x => x !== k); y.garr = Math.min(y.garr, garrCap(y)); }
+  if (y.job?.kind === k) y.job = null;
 }
 
 // ---- Plans: say what a world is for, and it gets built when there is alloy to spare ----------
 
 export const PLAN: Record<Exclude<Plan, ''>, { name: string; text: string; steps: Build[] }> = {
-  fortress: { name: 'Fortress world', text: 'Gate first, then a naval base, then walls until nothing else fits.', steps: ['fort', 'fort', 'base', 'fort', 'fort', 'fort', 'fort'] },
-  industry: { name: 'Industry world', text: 'Works first, then a port and a watch post.', steps: ['works', 'works', 'works', 'port', 'fort', 'works'] },
-  hub: { name: 'Hub world', text: 'A port and a naval base, then a gate to protect them.', steps: ['port', 'base', 'fort', 'fort', 'works', 'works'] },
+  fortress: { name: 'Fortress world', text: 'Gate, naval base and barracks, then walls as high as the ground allows.', steps: ['fort', 'fort', 'base', 'barracks', 'fort', 'fort', 'fort', 'fort'] },
+  industry: { name: 'Industry world', text: 'Works, a foundry and a port, then a shipyard.', steps: ['works', 'works', 'foundry', 'works', 'port', 'works', 'yard'] },
+  hub: { name: 'Hub world', text: 'A port and a naval base with a gate to protect them, then an academy.', steps: ['port', 'base', 'fort', 'fort', 'works', 'works', 'academy'] },
 };
 export const PLANS = Object.keys(PLAN) as Exclude<Plan, ''>[];
 /** The next thing a plan asks for ('' = done). */
 export function nextStep(s: State, y: Sys, plan: Plan): Build | '' {
-  if (!plan || used(y) >= sites(s, y)) return '';
-  const want: Record<Build, number> = { fort: 0, works: 0, base: 0, port: 0 };
-  for (const k of PLAN[plan].steps) if (levelOf(y, k) < ++want[k]) return k;
+  if (!plan) return '';
+  const want: Partial<Record<Build, number>> = {}, full = used(y) >= sites(s, y);
+  for (const k of PLAN[plan].steps) { want[k] = (want[k] ?? 0) + 1; const n = levelOf(y, k); if (n < want[k]! && n < maxOf(y, k) && (n || !full)) return k; }
   return '';
 }
 /** What plans leave in the store. */
@@ -95,7 +115,7 @@ export function worldTick(s: State): void {
     if (!r || r.reaver || !r.alive) { y.job = null; continue; }
     if (y.occ) continue;
     const cap = garrCap(y);
-    if (!y.siege && y.garr < cap) y.garr = Math.min(cap, y.garr + cap * (y.bastion >= 5 ? 0.012 : 0.006));
+    if (!y.siege && y.garr < cap) y.garr = Math.min(cap, y.garr + cap * 0.006 * (y.bastion >= 5 ? 2 : 1) * (has(y, 'barracks') ? 2 : 1));
     if (y.garr > cap) y.garr = cap;
     if (y.siege) continue;
     if (y.job) {
@@ -130,35 +150,55 @@ export function worldTick(s: State): void {
 
 // ---- Garrisons and closed lanes ------------------------------------------------------------------
 
-export const garrCap = (y: Sys) => FORT[y.bastion]?.cap ?? 0;
+export const garrCap = (y: Sys) => (y.owner > 0 ? Math.round((FORT[y.bastion]?.cap ?? 0) * (has(y, 'barracks') ? 1.3 : 1) * (y.hold && y.bastion > 1 ? 1.2 : 1)) : 0);
 /** A gate only holds the lane while enough of its garrison stands. */
 export const gate = (y: Sys) => y.bastion >= 2 && !y.occ && y.owner > 0 && y.garr >= garrCap(y) * 0.2;
 /** Can this realm's fleets not fly through here? */
 export const shut = (s: State, y: Sys, realm: number) => gate(y) && y.owner !== realm && hostile(s, y.owner, realm);
 
+/** How far the guns of a fortress reach, in jumps. */
+export const zoneOf = (y: Sys) => (y.bastion >= 5 ? 2 : 1);
+/**
+ * Every system where this realm's fleets are held up, and the fortresses that do it: the fortress
+ * itself, and the worlds of its own side (or nobody's) around it.
+ */
+export function zones(s: State, realm: number): Map<number, number[]> {
+  const out = new Map<number, number[]>(), add = (id: number, g: number) => { const l = out.get(id); if (l) { if (!l.includes(g)) l.push(g); } else out.set(id, [g]); };
+  for (const g of s.systems) {
+    if (!shut(s, g, realm)) continue;
+    add(g.id, g.id);
+    let ring = [g.id];
+    for (let i = 0; i < zoneOf(g); i++) {
+      ring = ring.flatMap(a => near(s, a));
+      for (const id of ring) { const y = s.systems[id]; if (id !== g.id && (y.owner <= 0 || crown(s, y.owner) === crown(s, g.owner))) add(id, g.id); }
+    }
+  }
+  return out;
+}
+/** Under the guns of a standing fortress next door: cannot be taken before that is broken. */
+export const covered = (s: State, y: Sys, realm: number) => y.owner > 0 && !shut(s, y, realm) && s.systems.some(g => g !== y && g.bastion >= 2 && jumps(s, g.id, y.id) <= zoneOf(g) && crown(s, g.owner) === crown(s, y.owner) && shut(s, g, realm));
+/** Which way a fleet may move, lane by lane: under a fortress only towards it, or back out the way it came. */
+export function steps(s: State, f: Pick<Fleet, 'realm' | 'came'>, from: number, z = zones(s, f.realm)): (a: number, b: number) => boolean {
+  // A war may find a fleet already inside. In front of the wall itself it still has to turn round first.
+  const caught = z.has(from), out = caught && f.came >= 0 && f.came !== from && (!z.has(f.came) || z.get(from)!.includes(from)) ? f.came : -1;
+  return (a, b) => {
+    const g = z.get(a);
+    if (!g || (a === from && caught && out < 0)) return true;
+    if (!g.includes(a) && g.some(k => jumps(s, k, b) < jumps(s, k, a))) return true;
+    return out >= 0 && jumps(s, b, out) < jumps(s, a, out);
+  };
+}
 /** Route for a fleet: closed lanes can be entered, never passed. */
 export function fleetRoute(s: State, f: Fleet, from: number, to: number, cost: (id: number) => number): number[] | null {
-  const walls = new Set(s.systems.filter(y => shut(s, y, f.realm)).map(y => y.id));
-  if (!walls.size) return route(s, from, to, cost);
-  const price = (id: number) => (walls.has(id) && id !== to ? Infinity : cost(id));
-  // Standing before a wall you may take it or go back, not walk around it.
-  if (walls.has(from) && from === f.sys && f.came >= 0 && near(s, from).includes(f.came) && to !== from) {
-    if (to === f.came) return [to];
-    const p = route(s, f.came, to, id => (id === from ? Infinity : price(id)));
-    return p && [f.came, ...p];
-  }
-  return route(s, from, to, price);
+  const z = zones(s, f.realm);
+  if (!z.size) return route(s, from, to, cost);
+  const may = steps(s, f, from, z);
+  return route(s, from, to, (id, a) => (may(a, id) ? cost(id) : Infinity));
 }
 /** Everywhere this fleet could get to without taking a wall first. */
 export function reach(s: State, f: Fleet): Set<number> {
-  const seen = new Set([f.sys]), open: number[] = [];
-  const start = s.systems[f.sys];
-  if (shut(s, start, f.realm) && f.came >= 0) { seen.add(f.came); open.push(f.came); } else open.push(f.sys);
-  while (open.length) {
-    const a = open.pop()!;
-    if (a !== f.sys && shut(s, s.systems[a], f.realm)) continue;
-    for (const b of near(s, a)) if (!seen.has(b)) { seen.add(b); open.push(b); }
-  }
+  const seen = new Set([f.sys]), open = [f.sys], may = steps(s, f, f.sys);
+  while (open.length) { const a = open.pop()!; for (const b of near(s, a)) if (!seen.has(b) && may(a, b)) { seen.add(b); open.push(b); } }
   return seen;
 }
 
@@ -166,11 +206,17 @@ export function reach(s: State, f: Fleet): Set<number> {
 const DETOUR = 3;
 /** Jumps from a neighbour's worlds to every system, if our gates (and maybe one more) stay shut. */
 function approach(s: State, realm: number, foe: number, gates: boolean, also = -1): number[] {
-  const d = new Array<number>(s.systems.length).fill(99), open: number[] = [];
+  const d = new Array<number>(s.systems.length).fill(99), open: number[] = [], top = crown(s, realm);
+  // A gate stops them, and so do the worlds of ours around it.
+  const stop = new Set<number>();
+  for (const y of s.systems) if ((y.id === also && y.owner === realm) || (gates && gate(y) && crown(s, y.owner) === top)) {
+    stop.add(y.id);
+    for (const b of near(s, y.id)) { const o = s.systems[b].owner; if (o <= 0 || crown(s, o) === top) stop.add(b); }
+  }
   for (const y of s.systems) if (y.owner === foe) { d[y.id] = 0; open.push(y.id); }
   for (let i = 0; i < open.length; i++) {
     const y = s.systems[open[i]];
-    if ((y.owner === realm && y.id === also) || (gates && gate(y) && crown(s, y.owner) === crown(s, realm))) continue;
+    if (stop.has(y.id)) continue;
     for (const b of near(s, y.id)) if (d[b] === 99) { d[b] = d[y.id] + 1; open.push(b); }
   }
   return d;
