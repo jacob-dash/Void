@@ -87,6 +87,52 @@ Walls used to close one system, and everything around it could still be walked i
 Measured (`scripts/stacks.ts 2 40`, two galaxies, 40 years), enemy fleets inside a realm at war on an average day: 0.64 before, 0.23
 now. Of those under 200 strength: 0.14 before, 0.03 now. The most at once: 6 before, 3 now.
 
+## Holding out, and the war on the ground
+
+Most worlds fall in days once the garrison in orbit is beaten. That stays, because a war where everything is
+a siege is no fun. Four things make a world hold out below: being a **capital**, **Shelters** (a building with three levels),
+a **Citadel**, or **regiments** stationed there. Anybody can dig in, the AI houses included. Careful,
+patient and proud rulers build shelters under their capital and the walls on their borders.
+
+Then the attacker has three ways:
+
+- **Wait.** The food runs out, but only while a fleet holds the orbit. A plain capital lasts about two and a half
+  years, one with full shelters about six. The fleet has to be supplied all that time and is missing elsewhere.
+- **Land.** The surface is nineteen fields around the seat of government. Landings happen on the outside. Infantry holds
+  ground, armour breaks open country, guns fire into the next field. Three regiments fit in a field, attacks from several sides
+  count for more, whoever stands still digs in. Take the seat and the world is yours. A general does it for you, or you
+  give the orders field by field.
+- **Fire from orbit.** Faster, and the people remember it.
+
+Regiments are tied up as long as it lasts, and without a fleet above them they melt away. So a relief fleet does not have to win
+the ground war, only the orbit. If the blockade is broken for a month, the world is free and its stores fill again.
+
+Measured with `scripts/ground.ts` (eight capitals each):
+
+| Regiments landed | No shelters | Shelters 1 | Shelters 3 |
+|---|---|---|---|
+| none, starved out | 2.5 years | 3.6 years | 5.9 years |
+| 6 | 1.3 years | 1.7 years | 4.1 years |
+| 10 | 0.7 years | 0.9 years | 1.3 years |
+| 14 | 0.8 years | 0.9 years | 1.0 years |
+
+A world that holds out also counts at the peace table: its house signs for less, and an attacker with the last walls
+surrounded often sees it through.
+
+## Peoples
+
+Every world has a people, and so does every house. Peoples live in patches across the galaxy, which have nothing to do with
+borders. The strongest house of a people is its **head**.
+
+- **Your own people** welcome you: about half the anger after a conquest, a third if you are their head. They settle completely.
+- **Cousins** (the other people of the same family) are a little uneasy.
+- **Strangers** never settle. Part of their unrest stays however long you wait, they rise sooner, and they do not fight for
+  you when somebody lays siege, least of all against their own.
+
+So a border drawn along a people is worth more than a rich world on the other side of it, and there are several answers to
+a foreign world: change it slowly (about ten years, at a small price), press it (half the time, at three times the price and with
+more unrest), leave it alone and live with it, give it a governor of its own people, or make it a vassal.
+
 ## Meeting on a lane
 
 A lane takes six days, so most fleets are between systems most of the time. Enemies on the same lane fight where they meet,
@@ -457,7 +503,7 @@ the map shows houses and not systems.
    fitting of individual hulls would be a different battle game.
 6. **All acceptance rules are visible and certain.** Crusader Kings hides more. Certain is less dramatic but never
    feels cheap.
-7. **No aliens, faith or culture yet.** Human houses only.
+7. **Eight peoples, all human, and no faith.** Four families of two, so there is always a cousin between your own and a stranger.
 8. **Vassals count for three quarters** when the others weigh a League. Growing through vassals is safer than through conquest, not free.
 9. **Rebels want independence.** Only a claimant wants your throne.
 10. **Crossfire stops at two extra directions (+20%)**, so splitting is worth it but five tiny fleets are not a trick.

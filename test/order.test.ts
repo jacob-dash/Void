@@ -23,13 +23,15 @@ const order = (s: State, days: number) => { for (let i = 0; i < days; i++) { s.d
 const mineNotHome = (s: State): Sys => direct(s, s.player).find(y => y.id !== me(s).seat)!;
 
 test('a conquered world is angry, yields less, and settles over years, slower in a crowd', () => {
-  const s = world(), foe = realmList(s).find(r => r.id !== s.player)!, y = held(s, foe.id).find(q => q.id !== foe.seat)!, full = yieldOf(s, y);
+  const s = world(), foe = realmList(s).find(r => r.id !== s.player)!, y = held(s, foe.id).find(q => q.id !== foe.seat)!, full = yieldOf(s, y), mine = s.dyns[me(s).dyn].cult!;
+  // Cousins feel it a little less than strangers would.
+  y.cult = Object.keys(PEOPLES).find(k => closeness(k, mine) === 1)!;
   give(s, y.id, s.player);
-  assert.equal(y.unrest, ANGER.taken); assert.equal(y.was, foe.id); assert.ok(yieldOf(s, y) < full);
+  assert.ok(Math.abs(y.unrest! - ANGER.taken * 0.85) < 0.01); assert.equal(y.was, foe.id); assert.ok(yieldOf(s, y) < full);
   assert.ok(settleRate(s, y, 1) > settleRate(s, y, 8));
   y.garr = 9999; s.told.haven = s.day + 99 * YEAR; const was = y.unrest!;
   order(s, YEAR); assert.ok(y.unrest! < was - 5 && y.unrest! > 0);
-  order(s, 9 * YEAR); assert.ok(!y.unrest);
+  order(s, 9 * YEAR); assert.ok(Math.abs((y.unrest ?? 0) - floorOf(s, y)) < 1.1);
 });
 function rising(backed: boolean): { s: State; y: Sys } {
   const s = world(), r = me(s), y = mineNotHome(s);
@@ -125,8 +127,9 @@ test('a version 6 save trades its rooms for buildings at home', () => {
   old.station.mods = ['hall', 'smelter', 'smelter', 'farm', 'farm', 'commons', 'yard', 'clinic', 'quarters', 'reactor', 'dock'].map(room);
   for (const p of old.station.people) { p.job = 0; p.pinned = false; delete p.at; }
   const m = migrate(old)!;
-  assert.equal(m.v, 7); assert.ok(count(m, m.player, 'yard') && count(m, m.player, 'commons') && count(m, m.player, 'foundry') && count(m, m.player, 'farm'));
+  assert.equal(m.v, 8); assert.ok(count(m, m.player, 'yard') && count(m, m.player, 'commons') && count(m, m.player, 'foundry') && count(m, m.player, 'farm'));
   assert.ok(m.station.people.every(p => m.systems[p.at])); assert.deepEqual(problems(m), []);
   for (let i = 0; i < 60; i++) { m.events = []; if (m.battle) finishBattle(m, m.battle, autoResolve(m, m.battle)); tick(m); }
   assert.deepEqual(problems(m), []);
-});
+});import { PEOPLES, closeness, floorOf } from '../src/dynasty/culture.ts';
+

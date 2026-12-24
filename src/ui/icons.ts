@@ -6,7 +6,7 @@ import type { Build, Sys } from '../dynasty/core.ts';
 export const TINT: Record<Build, string> = {
   works: '#d9a05a', city: '#8fb3c9', fort: '#d0705c', base: '#6fa3c7', port: '#d9bb5c', foundry: '#e08a4c', farm: '#8fbf6a',
   exchange: '#d9bb5c', store: '#b3a184', yard: '#8f8ad0', barracks: '#d0705c', academy: '#b48fd0', court: '#c9b48a',
-  hull: '#9aa7b5', commons: '#e0a070', clinic: '#7fbf8f', watch: '#8fb3c9',
+  hull: '#9aa7b5', commons: '#e0a070', clinic: '#7fbf8f', watch: '#8fb3c9', deep: '#a89878',
 };
 // a = body, b = light parts, d = dark parts.
 const a = 'fill="var(--c)"', b = 'fill="#f0e8da"', d = 'fill="#1b1a18"', line = 'fill="none" stroke="var(--c)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"', lite = 'fill="none" stroke="#f0e8da" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
@@ -27,6 +27,7 @@ const ART: Record<Build, string> = {
   hull: `<path ${a} d="M2 9h6v6H2zm14 0h6v6h-6z"/><path ${b} d="M9 7h6v10H9z"/><path ${line} d="M12 7V3M12 17v4M8 12h1M15 12h1"/>`,
   commons: `<path ${a} d="M5 8h11v9a3.500 3.500 0 0 1-3.500 3.500h-4A3.500 3.500 0 0 1 5 17z"/><path ${line} d="M16 10h2.500a2.500 2.500 0 0 1 0 6H16"/><path ${b} d="M4 6.500a2.500 2.500 0 0 1 4-2 3 3 0 0 1 5 0 2.500 2.500 0 0 1 4 2V9H4z"/>`,
   clinic: `<path ${a} d="M4 4h16v16H4z"/><path ${b} d="M10.300 7h3.400v3.300H17v3.400h-3.300V17h-3.400v-3.300H7v-3.400h3.300z"/>`,
+  deep: `<path ${a} d="M2 12a10 9 0 0 1 20 0z"/><path ${b} d="M9.500 12V9a2.500 2.500 0 0 1 5 0v3z"/><path ${line} d="M12 12v9M5 16h14M7 20.500h10"/>`,
   watch: `<path ${a} d="M8 21l1.500-10h5L16 21z"/><path ${b} d="M8 5h8v5H8z"/><path ${line} d="M7 11h10M12 2v3M18 7l4-1.500M6 7L2 5.500"/>`,
 };
 /** Works look like what the world yields. */

@@ -40,6 +40,7 @@ export const BUILD: Record<Build, { name: string; max: number; text: string }> =
   court: { name: 'Magistrate', max: 1, text: 'Takes work off you: you can rule one more world yourself, and keep an eye on one more governor. Three magistrates at most.' },
   commons: { name: 'Commons', max: 1, text: 'Food, drink and company for 24 of your people. Happy people work harder. A new world settles down faster with one.' },
   clinic: { name: 'Clinic', max: 1, text: 'Your family lives longer, wherever they are.' },
+  deep: { name: 'Shelters', max: 3, text: 'Bunkers, food and rifles under the ground. When the orbit is lost, this world does not fall: it has to be starved out for years, or taken field by field.' },
   watch: { name: 'Watch house', max: 1, text: 'Slows plots against you, stops brawls, and calms the world it stands on. Three of them count.' },
 };
 export const BUILDS = Object.keys(BUILD) as Build[];
@@ -71,7 +72,7 @@ export const sitesMax = (s: State, y: Sys, z: Zone = 'ground') => ground(s, y, z
 export const KINDS: Record<Zone, Build[]> = { ground: BUILDS.filter(k => !isDistrict(k) && zoneFor(k) === 'ground'), orbit: ORBIT };
 export const used = (y: Sys, z: Zone = 'ground') => KINDS[z].reduce((n, k) => n + (levelOf(y, k) > 0 ? 1 : 0), 0);
 
-const PRICE = { base: { alloy: 45, credits: 20, days: 20 }, port: { alloy: 50, credits: 40, days: 25 }, foundry: { alloy: 80, credits: 50, days: 30 }, yard: { alloy: 90, credits: 60, days: 35 }, barracks: { alloy: 70, credits: 40, days: 25 }, academy: { alloy: 60, credits: 80, days: 30 }, farm: { alloy: 50, credits: 30, days: 22 }, exchange: { alloy: 55, credits: 45, days: 25 }, store: { alloy: 40, credits: 20, days: 18 }, court: { alloy: 70, credits: 90, days: 35 }, commons: { alloy: 35, credits: 30, days: 18 }, clinic: { alloy: 35, credits: 40, days: 20 }, watch: { alloy: 25, credits: 25, days: 14 } };
+const PRICE = { base: { alloy: 45, credits: 20, days: 20 }, port: { alloy: 50, credits: 40, days: 25 }, foundry: { alloy: 80, credits: 50, days: 30 }, yard: { alloy: 90, credits: 60, days: 35 }, barracks: { alloy: 70, credits: 40, days: 25 }, academy: { alloy: 60, credits: 80, days: 30 }, farm: { alloy: 50, credits: 30, days: 22 }, exchange: { alloy: 55, credits: 45, days: 25 }, store: { alloy: 40, credits: 20, days: 18 }, court: { alloy: 70, credits: 90, days: 35 }, commons: { alloy: 35, credits: 30, days: 18 }, clinic: { alloy: 35, credits: 40, days: 20 }, watch: { alloy: 25, credits: 25, days: 14 }, deep: { alloy: 45, credits: 30, days: 28 } };
 /** Price of the next stage, or of the one after `lvl` stages. */
 export function buildCost(y: Sys, k: Build, lvl = levelOf(y, k)): { alloy: number; credits: number; days: number } {
   if (k === 'fort') { const f = FORT[Math.min(FORT_MAX, lvl + 1)]; return { alloy: f.alloy, credits: Math.round(f.alloy * 0.4), days: f.days }; }
@@ -218,7 +219,7 @@ export function raze(y: Sys, k: Build): void {
 // ---- Plans: say what a world is for, and it gets built when there is alloy to spare ----------
 
 export const PLAN: Record<Exclude<Plan, ''>, { name: string; text: string; steps: Build[] }> = {
-  fortress: { name: 'Fortress world', text: 'A fortress station with a naval base, and barracks below, then walls as high as the ground allows.', steps: ['fort', 'fort', 'base', 'barracks', 'fort', 'fort', 'fort', 'fort'] },
+  fortress: { name: 'Fortress world', text: 'A fortress station with a naval base, and barracks below, then walls as high as the ground allows.', steps: ['fort', 'fort', 'base', 'barracks', 'fort', 'deep', 'fort', 'deep', 'fort', 'fort'] },
   industry: { name: 'Industry world', text: 'Works, a foundry and a port, then a shipyard.', steps: ['works', 'works', 'foundry', 'works', 'port', 'works', 'yard', 'foundry', 'foundry'] },
   hub: { name: 'Hub world', text: 'A port and a naval base with a watch post over them, then an exchange and an academy.', steps: ['port', 'base', 'fort', 'works', 'works', 'exchange', 'academy', 'exchange', 'exchange'] },
   home: { name: 'Home world', text: 'Everything your people and your fleet need, close to you.', steps: ['foundry', 'farm', 'yard', 'commons', 'works', 'foundry', 'clinic', 'watch', 'works', 'court', 'farm', 'port', 'foundry', 'store', 'works', 'fort', 'farm', 'academy', 'works'] },
@@ -263,7 +264,7 @@ export function worldTick(s: State): void {
     if (!r || r.reaver || !r.alive) { y.job = null; continue; }
     if (y.occ) continue;
     const cap = garrCap(y);
-    if (!y.siege && y.garr < cap) y.garr = Math.min(cap, y.garr + cap * 0.006 * (y.bastion >= 5 ? 2 : 1) * (has(y, 'barracks') ? 2 : 1));
+    if (!y.siege && !y.land?.regs.some(u => u.side === 1) && y.garr < cap) y.garr = Math.min(cap, y.garr + cap * 0.006 * (y.bastion >= 5 ? 2 : 1) * (has(y, 'barracks') ? 2 : 1));
     if (y.garr > cap) y.garr = cap;
     if (y.siege) continue;
     if (y.job) {

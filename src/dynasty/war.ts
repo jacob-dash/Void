@@ -5,7 +5,7 @@
 import {
   JUMP, YEAR, adult, alive, allied, chance, clamp, crown, enemiesOf, serves, pact, place, vassals, TITAN, alloyCost, screened, WING_SIZE, fleetPower, fullName, has, held, hostile, isLord, isRuler, jumps, log,
   near, points, queueEvent, realmPower, rnd, ruler, shipCount, supplyCap, supplyFrac, warBetween,
-  type Char, type Fleet, type Goal, type Pending, type Realm, type Side, type State, type War,
+  type Char, type Fleet, type Goal, type Pending, type Realm, type Side, type State, type Sys, type War,
   neighbours,
 } from './core.ts';
 import { CLAIM, laneKey, tidy } from './economy.ts';
@@ -20,6 +20,8 @@ import { turnVassals } from './compact.ts';
 import { bestPromise, claimOn, throneCost } from './claims.ts';
 import { dropDeals, guards } from './deals.ts';
 import { fearful, raids, takeNote, torn } from './pacts.ts';
+import { welcome } from './culture.ts';
+import { digIn, holdout, digger, yearsText } from './ground.ts';
 
 export const sideOf = (w: War, r: number): 1 | -1 | 0 => (w.att.includes(r) ? 1 : w.def.includes(r) ? -1 : 0);
 /** War score from realm r's point of view. */
@@ -245,11 +247,17 @@ export function siegeTick(s: State): void {
       if (w) w.score = clamp(w.score + pain * 26 * sideOf(w, y.owner), -100, 100);
       by.weary = clamp(by.weary + pain * 20, 0, 100);
       for (const f of foes) { f.worn = Math.min(1, f.worn + 0.004); tidy(s, f); }
-      if (!y.garr && (y.owner === s.player || by.id === s.player)) log(s, 'war', `The garrison of ${y.name} is spent. It falls within ${siegeDays(s, y.id)} days unless a fleet comes.`, true);
+      if (!y.garr && (y.owner === s.player || by.id === s.player)) { const h = holdout(s, y); if (!h) log(s, 'war', `The garrison of ${y.name} is spent. It falls within ${siegeDays(s, y.id)} days unless a fleet comes.`, true); }
       continue;
     }
     // The fortress next door has to be broken first.
     if (y.owner && !y.occ && covered(s, y, foes[0].realm)) { y.siege = 0; continue; }
+    // Capitals, and worlds that prepared for it, go on without an orbit.
+    if (y.owner && !y.occ && digIn(s, y, foes)) {
+      y.siege = 1; y.job = null;
+      for (const f of foes) { const r = s.realms[f.realm]; r.weary = clamp(r.weary + (points(f.ships) / Math.max(500, realmPower(s, r.id))) * 0.012, 0, 100); }
+      continue;
+    }
     y.siege++;
     if (y.siege < siegeDays(s, y.id)) continue;
     y.siege = 0;
@@ -265,16 +273,18 @@ export function siegeTick(s: State): void {
       const free = by === y.owner || !hostile(s, by, y.owner);
       y.occ = free ? 0 : by;
       log(s, 'war', free ? `${y.name} is liberated.` : `${s.realms[by].name} takes over the occupation of ${y.name}.`, mine);
-    } else {
-      y.occ = by;
-      y.pile = 0; y.garr = 0; y.job = null;
-      if (y.bastion > 1) y.bastion--;
-      if (y.depot > 0) y.depot = Math.floor(y.depot / 2);
-      log(s, 'war', `${y.name} falls to ${s.realms[by].name}.`, mine);
-      const w = warBetween(s, by, y.owner);
-      if (w) w.score = clamp(w.score + 6 * sideOf(w, by), -100, 100);
-    }
+    } else fallWorld(s, y, by);
   }
+}
+/** An enemy moves in. It stays theirs only if the peace says so. */
+export function fallWorld(s: State, y: Sys, by: number, how = ''): void {
+  y.occ = by; y.siege = 0;
+  y.pile = 0; y.garr = 0; y.job = null;
+  if (y.bastion > 1) y.bastion--;
+  if (y.depot > 0) y.depot = Math.floor(y.depot / 2);
+  log(s, 'war', how ? `${y.name} ${how}. ${s.realms[by].name} moves in.` : `${y.name} falls to ${s.realms[by].name}.`, by === s.player || y.owner === s.player);
+  const w = warBetween(s, by, y.owner);
+  if (w) w.score = clamp(w.score + (how ? 14 : 6) * sideOf(w, by), -100, 100);
 }
 
 // ---- Battles ------------------------------------------------------------------
@@ -609,6 +619,9 @@ export function peaceReasons(s: State, w: War, winner: number, loser: number, t:
   const ratio = realmPower(s, winner) / Math.max(150, realmPower(s, loser));
   out.push({ v: Math.round(clamp((ratio - 1) * 12, -18, 18)), text: ratio >= 1 ? 'You have the bigger fleet' : 'They have the bigger fleet' });
   if (s.systems[l.seat].occ) out.push({ v: 25, text: 'Their home station is occupied' });
+  // A world that holds out is a reason to go on: somebody may still come.
+  const wall = s.systems.filter(y => y.land && y.owner === loser && !y.occ).sort((a, b) => b.land!.stock - a.land!.stock)[0];
+  if (wall) out.push({ v: -Math.round((wall.id === l.seat ? 16 : 9) * Math.min(1, wall.land!.stock / 200) + 4 * Math.max(0, digger(s, l))), text: `${wall.name} still holds out, with food for ${yearsText(wall.land!.stock)}` });
   if (Object.values(s.chars).some(c => !c.died && c.heldBy === winner && !c.ward && c.dyn === l.dyn)) out.push({ v: 12, text: 'You hold one of their own' });
   if (has(boss, 'craven')) out.push({ v: 8, text: 'Craven' });
   if (has(boss, 'proud')) out.push({ v: -7, text: 'Proud' });
@@ -685,7 +698,8 @@ function homeward(s: State, w: War): void {
 export function give(s: State, id: number, to: number, anger = ANGER.taken): void {
   const y = s.systems[id], old = s.realms[y.owner];
   // People who come home are glad of it. Everybody else needs years.
-  y.unrest = !to || y.was === to ? 0 : Math.max(y.unrest ?? 0, anger);
+  y.unrest = !to || y.was === to ? 0 : Math.min(100, Math.max(y.unrest ?? 0, anger * welcome(s, y, s.realms[to])));
+  delete y.conv; delete y.ways;
   if (old && anger === ANGER.taken) y.was = y.was === to ? 0 : old.id;
   if (old && y.lord) {
     const lord = y.lord;

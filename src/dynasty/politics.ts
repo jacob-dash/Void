@@ -6,7 +6,7 @@ import {
   type Char, type Fleet, type Goal, type Realm, type State, type War,
 } from './core.ts';
 import { CLAIM, HAULER, depotFor, haulersNeeded, jumps, orderFleet, queueWing, trade, wingPrice } from './economy.ts';
-import { FORT_MAX, buildBlock, buildCost, count, covered, gate, maxOf, nextStep, reach, shields, siegeNeed, startBuild, styleOf, wall } from './worlds.ts';
+import { FORT_MAX, levelOf, buildBlock, buildCost, count, covered, gate, maxOf, nextStep, reach, shields, siegeNeed, startBuild, styleOf, wall } from './worlds.ts';
 import { roomUnder, submit, vassalTick } from './vassals.ts';
 import { bestPromise, candidate, exileTick, hosted, passedBy } from './claims.ts';
 import { guards, hasDeal, signTrade, tradeOffer } from './deals.ts';
@@ -23,9 +23,10 @@ import {
 } from './people.ts';
 
 import {
-  canKneel, favour, hostOf, hostage, leaveHost, raiseHost, makePeace, spoils, noTerms, peaceReasons, release, secede, startWar, termCost, wardFrom,
+  canKneel, favour, hostOf, hostage, leaveHost, raiseHost, makePeace, spoils, noTerms, peaceReasons, release, secede, sideOf, startWar, termCost, wardFrom,
   type Terms,
 } from './war.ts';
+import { digger } from './ground.ts';
 
 const auto = (s: State, r: Realm) => r.id !== s.player || s.autopilot;
 
@@ -73,6 +74,9 @@ function build(s: State, r: Realm): void {
     const y = mine.filter(q => q.works < 3 && !q.occ && !q.job).sort((a, b) => a.works - b.works || b.rich - a.rich)[0];
     if (y && r.alloy > buildCost(y, 'works').alloy + 45) startBuild(s, r, y, 'works');
   }
+  // The careful, the proud and the frightened dig in at home first.
+  const den = s.systems[r.seat];
+  if (r.alloy > 105 && !den.job && !den.occ && !den.siege && levelOf(den, 'deep') < Math.min(3, digger(s, r)) && !buildBlock(s, r, den, 'deep')) startBuild(s, r, den, 'deep');
   if (r.alloy > 110) {
     const edge = mine.filter(y => y.id !== r.seat && near(s, y.id).some(n => s.systems[n].owner > 0 && s.systems[n].owner !== r.id));
     const y = edge.find(q => q.depot < 0);
@@ -82,7 +86,10 @@ function build(s: State, r: Realm): void {
       const m = ruler(s, r).motive, high = m === 'safety' ? FORT_MAX : m === 'glory' || m === 'vengeance' ? 2 : 4;
       const worth = (q: { id: number; bastion: number; hold?: string }) => shields(s, r.id, q.id).length * 2 + q.bastion + (q.hold ? 4 : 0);
       const b = (edge.length ? edge : mine).filter(q => q.bastion < Math.min(maxOf(q, 'fort'), high + (q.hold ? 2 : 0)) && !q.job && !q.occ && !buildBlock(s, r, q, 'fort', true)).sort((p, q) => worth(q) - worth(p))[0];
-      if (b && r.alloy > buildCost(b, 'fort').alloy + (m === 'safety' ? 60 : 120)) startBuild(s, r, b, 'fort');
+      // Whoever expects the worst puts something under the walls too.
+      const deep = digger(s, r) > 0 ? edge.filter(q => q.bastion > 0 && !q.job && !q.occ && levelOf(q, 'deep') < Math.min(2, digger(s, r)) && !buildBlock(s, r, q, 'deep')).sort((p, q) => worth(q) - worth(p))[0] : undefined;
+      if (deep && r.alloy > 130 && worth(deep) >= 3) startBuild(s, r, deep, 'deep');
+      else if (b && r.alloy > buildCost(b, 'fort').alloy + (m === 'safety' ? 60 : 120)) startBuild(s, r, b, 'fort');
     }
   }
 }
@@ -438,7 +445,11 @@ function peaceTalks(s: State): void {
       } else if (tired) { s.told[key] = s.day + 90; queueEvent(s, 'terms', { war: w.id, realm: winner, terms: JSON.stringify(noTerms()) }); }
       continue;
     }
+    // With their last walls surrounded, some would rather see it through than sign for less. Nobody leaves in the last weeks.
+    const boss = ruler(s, wr), dug = s.systems.find(y => y.land && y.owner === loser && sideOf(w, y.land.by) === sideOf(w, winner));
+    if (dug && dug.land!.stock < 45 && !dug.land!.idle) continue;
     if (tired && f < 25) { makePeace(s, w, winner, loser, noTerms()); continue; }
+    if (dug && !tired && boss.motive !== 'safety' && !has(boss, 'craven') && (dug.id === lr.seat || has(boss, 'patient') || has(boss, 'proud'))) continue;
     const t = pickTerms(s, w, winner, loser);
     if (t && (termCost(s, w, t) > 8 || tired || f > 60)) makePeace(s, w, winner, loser, t);
   }
@@ -576,6 +587,8 @@ function campaign(s: State, r: Realm, foes: number[], free: Set<Fleet>, m: Retur
     if (line >= 8 && !ours && jumps(s, r.seat, y.id) > 14) continue;
     let v = (ours ? 9 : 4) + (goals.has(y.id) ? 6 : 0) + (y.id === r.seat && there ? 12 : 0) + y.rich - line * 0.6 - need / 500 + (need && gate(y) ? (barred ? 7 : 3) : 0);
     if (foes.includes(y.owner) && s.realms[y.owner].seat === y.id) v -= 3;
+    // A blockade only works while somebody stays, and troops on the ground need their fleet.
+    if (y.land && hostile(s, r.id, y.owner)) v += y.land.by === r.id ? (y.land.regs.some(u => u.side) ? 10 : 6) : 2;
     list.push({ id: y.id, there, around: seen(y.id) + need * (0.4 + 0.6 * mind.k), v, ours, need });
   }
   const boast = (id: number, p: number) => {
@@ -610,7 +623,7 @@ function campaign(s: State, r: Realm, foes: number[], free: Set<Fleet>, m: Retur
   boast(goal.id, total);
   const spots = near(s, goal.id).filter(q => !m.at.get(q) && open.has(q) && !(foes.includes(s.systems[q].owner) && gate(s.systems[q]))), used = new Set<number>();
   // Guns against walls: only ships that are there count, so everyone goes in and stays.
-  const dug = goal.need > 0 && s.systems[goal.id].siege > 0 && pool.some(f => f.sys === goal.id && !f.path.length);
+  const dug = (goal.need > 0 || !!s.systems[goal.id].land) && s.systems[goal.id].siege > 0 && pool.some(f => f.sys === goal.id && !f.path.length);
   if (!spots.length || pool.length === 1 || dug) { for (const f of pool) send(f, goal.id); return; }
   let ready2 = 0;
   for (const f of pool) if (!f.path.length && (f.sys === goal.id || spots.includes(f.sys))) ready2 += fleetPower(s, f);

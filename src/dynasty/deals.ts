@@ -11,7 +11,7 @@ import { declare } from './politics.ts';
 import { roomUnder } from './vassals.ts';
 import { give, hostage } from './war.ts';
 import { ANGER } from './order.ts';
-import { BUY, SELL, WARES } from './economy.ts';
+import { BUY, SELL } from './economy.ts';
 import { gate } from './worlds.ts';
 import { survey } from './trade.ts';
 import { offLimits } from './pacts.ts';
@@ -70,7 +70,6 @@ export function suppliers(s: State, g: Ware, buy: boolean): { r: Realm; o: Offer
   const near2 = Object.values(s.realms).filter(r => r.alive && !r.reaver && r.id !== s.player && jumps(s, r.seat, me(s).seat) <= 14);
   return near2.map(r => ({ r, o: supplyOffer(s, r, g, buy) })).filter(x => !x.o.block).sort((a, b) => sum(b.o.reasons) - sum(a.o.reasons));
 }
-export const allWares = WARES;
 
 // ---- Guarantee -----------------------------------------------------------------------------------------
 

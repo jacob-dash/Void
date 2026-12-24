@@ -129,6 +129,7 @@ export function reasons(s: State, a: Char, b: Char): Reason[] {
   for (const t of a.traits) { if (b.traits.includes(t)) same++; if (b.traits.includes(OPPOSITE[t])) opp++; }
   if (same) out.push({ v: same * 7, text: 'Kindred spirit' });
   if (opp) out.push({ v: opp * -7, text: 'Rubs them the wrong way' });
+  if (s.dyns[a.dyn]?.cult && s.dyns[a.dyn].cult === s.dyns[b.dyn]?.cult && a.dyn !== b.dyn && a.realm !== b.realm) out.push({ v: 6, text: 'One people' });
   const charm = Math.round((b.skills.charm - 5) * 2);
   if (charm) out.push({ v: charm, text: charm > 0 ? 'Charming' : 'Graceless' });
   const ra = s.realms[a.realm], rb = s.realms[b.realm];

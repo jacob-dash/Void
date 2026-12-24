@@ -3,7 +3,7 @@
 // before it starts; a governor who wants your chair is what makes a riot into an army.
 
 import {
-  COVER, WING_SIZE, YEAR, alive, chance, clamp, fleetPower, has, held, hostile, jumps, log, near, points, queueEvent, rnd, ruler, shipCount, under,
+  COVER, WING_SIZE, YEAR, alive, chance, fleetPower, has, held, hostile, jumps, log, near, points, queueEvent, rnd, ruler, shipCount, under,
   type Fleet, type Haven, type Realm, type Rising, type State, type Sys,
 } from './core.ts';
 import { orderFleet } from './economy.ts';
@@ -11,6 +11,7 @@ import { buildWings, makeFleet } from './gen.ts';
 import { loyalty, remember } from './people.ts';
 import { give, secede } from './war.ts';
 import { has as built } from './worlds.ts';
+import { floorOf, isHead, bond, strangers } from './culture.ts';
 
 // ---- Unrest ------------------------------------------------------------------------------------
 
@@ -18,7 +19,9 @@ import { has as built } from './worlds.ts';
 export const ANGER = { taken: 70, bought: 25, given: 12 };
 /** Above this a world still counts as unsettled, and every one of them past the second slows all the others down. */
 export const RESTLESS = 20;
-export const restless = (s: State, r: number) => s.systems.filter(y => y.owner === r && (y.unrest ?? 0) > RESTLESS);
+export const restless = (s: State, r: number) => s.systems.filter(y => y.owner === r && stirred(s, y));
+/** Angry about something that can still pass. What strangers feel about a foreign house does not count. */
+const stirred = (s: State, y: Sys) => (y.unrest ?? 0) > RESTLESS && y.unrest! > floorOf(s, y) + 3;
 /** Points of unrest that go away in ten days, and why. */
 export function settling(s: State, y: Sys, crowd = restless(s, y.owner).length): { v: number; text: string }[] {
   const out = [{ v: 1, text: 'Time' }], gov = s.chars[y.lord], g = y.garr / 1200;
@@ -28,6 +31,8 @@ export function settling(s: State, y: Sys, crowd = restless(s, y.owner).length):
   if (built(y, 'watch')) out.push({ v: 0.4, text: 'Watch house' });
   if (s.fleets.some(f => f.sys === y.id && f.realm === y.owner && !f.path.length)) out.push({ v: 0.5, text: 'A fleet overhead' });
   if (alive(gov)) { const v = (gov.skills.steward - 4) * 0.08 + (has(gov, 'kind') ? 0.2 : has(gov, 'cruel') ? -0.3 : 0); if (v) out.push({ v, text: `Governor ${gov.name}` }); }
+  if (y.troops) out.push({ v: Math.min(0.6, 0.2 * y.troops.n.reduce((a, b) => a + b, 0)), text: 'Regiments in the streets' });
+  if (isHead(s, s.realms[y.owner]) && bond(s, y) === 2) out.push({ v: 0.3, text: 'You are the head of their people' });
   if (y.was && s.realms[y.was]?.alive && near(s, y.id).some(n => s.systems[n].owner === y.was)) out.push({ v: -0.3, text: 'Their old rulers live next door' });
   const all = out.reduce((n, x) => n + x.v, 0);
   if (crowd > 2) out.push({ v: -all * (1 - 1 / (1 + 0.14 * (crowd - 2))), text: `${crowd} restless worlds at once` });
@@ -35,7 +40,7 @@ export function settling(s: State, y: Sys, crowd = restless(s, y.owner).length):
 }
 export const settleRate = (s: State, y: Sys, crowd?: number) => Math.max(0.15, settling(s, y, crowd).reduce((n, x) => n + x.v, 0));
 /** Years until it is quiet, at today's pace. */
-export const settleYears = (s: State, y: Sys) => ((y.unrest ?? 0) / settleRate(s, y)) * (10 / YEAR);
+export const settleYears = (s: State, y: Sys) => (Math.max(0, (y.unrest ?? 0) - floorOf(s, y)) / settleRate(s, y)) * (10 / YEAR);
 
 // ---- Rebels -------------------------------------------------------------------------------------
 
@@ -44,8 +49,11 @@ export const HOLD_OUT = 90;
 /** People alone find a few hulls. A governor behind them brings a guard. */
 export const mob = (y: Sys) => 70 + 25 * y.rich + (y.unrest ?? 0) * 1.1;
 const watched = (s: State, r: number, id: number, d: number) => s.fleets.some(f => f.realm === r && !f.rout && !f.levy && jumps(s, f.sys, id) <= d);
+/** Strangers rise sooner than your own people. */
+export const breaking = (s: State, y: Sys) => (strangers(s, y).length ? (bond(s, y) ? 35 : 28) : 40);
+const watchers = (y: Sys) => y.garr + 120 * (y.troops?.n.reduce((a, b) => a + b, 0) ?? 0);
 /** Is this world close to taking up arms? */
-export const simmering = (s: State, y: Sys) => (y.unrest ?? 0) >= 40 && y.garr < mob(y) * 0.8;
+export const simmering = (s: State, y: Sys) => (y.unrest ?? 0) >= breaking(s, y) && watchers(y) < mob(y) * 0.8;
 const pirates = (s: State): Realm | undefined => Object.values(s.realms).find(r => r.reaver);
 const fleetOf = (s: State, id: number) => s.fleets.find(f => f.id === id && shipCount(f) >= 1);
 
@@ -170,8 +178,15 @@ export function orderTick(s: State): void {
   const day = Math.floor(s.day), r = s.realms[s.player];
   if (day % 10 === 6) {
     const crowd = new Map<number, number>();
-    for (const y of s.systems) if ((y.unrest ?? 0) > RESTLESS) crowd.set(y.owner, (crowd.get(y.owner) ?? 0) + 1);
-    for (const y of s.systems) if (y.unrest) { if (y.owner > 0 && !y.occ && !s.risings?.some(x => x.sys === y.id)) y.unrest = clamp(y.unrest - settleRate(s, y, crowd.get(y.owner) ?? 0), 0, 100); if (!y.unrest || !y.owner) delete y.unrest; }
+    for (const y of s.systems) if (stirred(s, y)) crowd.set(y.owner, (crowd.get(y.owner) ?? 0) + 1);
+    for (const y of s.systems) {
+      if (y.owner <= 0) { delete y.unrest; continue; }
+      if (y.occ || y.land || s.risings?.some(x => x.sys === y.id)) continue;
+      // It sinks to what these people feel about your house anyway, and creeps back up to it.
+      const low = floorOf(s, y), u = y.unrest ?? 0;
+      y.unrest = u > low ? Math.max(low, u - settleRate(s, y, crowd.get(y.owner) ?? 0)) : Math.min(low, u + 1);
+      if (y.unrest < 0.05) delete y.unrest;
+    }
   }
   if (!r?.alive) return;
   errandTick(s);
@@ -179,7 +194,7 @@ export function orderTick(s: State): void {
   havenTick(s, r);
   if (day % 30 === 16 && s.day > 76 * YEAR) for (const y of held(s, r.id)) {
     if (y.occ || y.siege || y.id === r.seat || !simmering(s, y) || s.risings?.some(x => x.sys === y.id)) continue;
-    if (chance(s, 0.07 + ((y.unrest ?? 0) - 40) / 500)) { rise(s, r, y); break; }
+    if (chance(s, 0.07 + Math.max(0, (y.unrest ?? 0) - 40) / 500 + (bond(s, y) ? 0 : 0.03))) { rise(s, r, y); break; }
   }
 }
 /** Worlds that could rise, worst first, and what would stop it. */

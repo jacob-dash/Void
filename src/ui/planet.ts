@@ -21,6 +21,8 @@ import { cede, fealty, makeVassal } from '../dynasty/vassals.ts';
 import { vassalRow } from './crown.ts';
 import { G, acts, btn, close, esc, fig, meter, n0, open, realmDot, signed, tip, toast, tone, whyList, the } from './ctx.ts';
 import { charFace } from './portrait.ts';
+import { holdBox, peopleBox, troopsBox } from './ground.ts';
+import { floorOf } from '../dynasty/culture.ts';
 import { pickPanel } from './surface.ts';
 import { settleYears, settling } from '../dynasty/order.ts';
 
@@ -45,6 +47,7 @@ export function planetLeft(s: State): string {
   const mineAll = myWorlds(s);
   let h = `<div class="row between"><span class="row">${btn('Map', 'screen', 'map', { tip: 'Escape' })}${btn('All worlds', 'tab', 'worlds')}</span>${y.owner === s.player && mineAll.length > 1 ? `<span class="row">${btn('&lsaquo;', 'nextWorld', y.id, { b: -1, cls: 'mini', tip: 'The world before this one' })}${btn('&rsaquo;', 'nextWorld', y.id, { b: 1, cls: 'mini', tip: 'The next world of yours' })}</span>` : ''}</div><h2 class="wrap">${y.name}</h2><small>${richText(y)}. ${near(s, y.id).length} lanes meet here.</small>
   <div class="kv wrap"><span>Held by</span><span>${y.owner ? realmDot(s.realms[y.owner]) : 'Nobody'}</span></div>${s.realms[y.owner]?.liege ? `<div class="kv wrap"><span>Vassal of</span><span>${realmDot(s.realms[s.realms[y.owner].liege])}</span></div>` : ''}`;
+  h += peopleBox(s, y);
   if (!mine) return `${h}<p class="soft wrap">You can look, but only its owner builds here.</p>`;
   if (y.hold) h += `<div class="alert info" style="cursor:default"><b>Natural stronghold: ${y.hold}</b><br><small>${HOLDS[y.hold]} Walls here can go two stages higher than anywhere else, and hold a fifth more.</small></div>`;
   h += `<h3>What is this world for?</h3>${PLANS.map(k => `<div class="check ${y.plan === k ? 'on' : ''}" data-act="plan" data-a="${y.id}" data-b="${y.plan === k ? '' : k}"${tip(PLAN[k].text)}><i></i><div class="grow">${PLAN[k].name}</div></div>`).join('')}
@@ -77,12 +80,13 @@ export function planetRight(s: State): string {
   let h = `<h3>Defence</h3><div class="kv"><span>${fortName(y)}</span><b>${y.bastion}/${maxOf(y, 'fort')}</b></div>
   <div class="kv"${tip('Fights beside any fleet of yours here, and has to be ground down before the world can fall. Refills when nobody is attacking.')}><span>Garrison</span><b>${n0(y.garr)} of ${cap}</b></div>${cap ? meter(y.garr, cap, y.garr < cap * 0.35 ? 'low' : 'neutral') : ''}
   <div class="kv"><span>Lanes</span>${gate(y) ? '<b class="ok">closed to enemies</b>' : `<b>open</b>`}</div>`;
-  if (y.siege > 0) h += `<div class="alert bad">Under siege${y.garr > 0 ? '. The garrison is holding.' : `. Falls in ${Math.max(1, siegeDays(s, y.id) - Math.floor(y.siege))} days.`}</div>`;
+  h += holdBox(s, y) + troopsBox(s, y);
+  if (y.siege > 0 && !y.land) h += `<div class="alert bad">Under siege${y.garr > 0 ? '. The garrison is holding.' : `. Falls in ${Math.max(1, siegeDays(s, y.id) - Math.floor(y.siege))} days.`}</div>`;
   if (y.occ) h += `<div class="alert bad">Occupied by ${esc(s.realms[y.occ].name)}</div>`;
   if (mine && !gate(y)) h += cut.length ? `<div class="alert info" style="cursor:default">Chokepoint: with a gate here, ${esc(s.realms[shield(s, s.player, y.id).foe]?.name ?? 'your neighbours')} would have to break it or go a long way round to reach ${cut.length} of your worlds. ${esc(cut.slice(0, 5).map(i => s.systems[i].name).join(', '))}${cut.length > 5 ? '...' : ''}</div>` : '<small>A gate here protects this world, but the way around it is short.</small>';
   const guns = s.systems.find(g => g !== y && gate(g) && crown(s, g.owner) === crown(s, y.owner) && jumps(s, g.id, y.id) <= zoneOf(g));
   if (guns) h += `<div class="alert info" style="cursor:default">Under the guns of ${esc(guns.name)}. Enemies cannot take this world before that fortress is broken.</div>`;
-  if ((y.unrest ?? 0) >= 1) h += `<div class="kv wrap"${tip(settling(s, y).map(x => `<div class="why"><span>${esc(x.text)}</span><b class="${tone(x.v)}">${signed(x.v, 1)}</b></div>`).join('') + '<div class="why">Points that go away in ten days</div>')}><span>Unrest</span><b class="${y.unrest! > 40 ? 'bad' : 'warn'}">${n0(y.unrest!)}, quiet in ${settleYears(s, y).toFixed(1)} years</b></div>${meter(y.unrest!, 100, y.unrest! > 40 ? 'low' : 'mid')}<small>It yields ${n0(y.unrest! / 1.3)}% less.${y.unrest! > 40 ? ' With a thin garrison and no fleet near, it may rise.' : ''}</small>`;
+  if ((y.unrest ?? 0) >= 1) h += `<div class="kv wrap"${tip(settling(s, y).map(x => `<div class="why"><span>${esc(x.text)}</span><b class="${tone(x.v)}">${signed(x.v, 1)}</b></div>`).join('') + '<div class="why">Points that go away in ten days</div>')}><span>Unrest</span><b class="${y.unrest! > 40 ? 'bad' : 'warn'}">${n0(y.unrest!)}${settleYears(s, y) > 0.05 ? `, ${floorOf(s, y) > 1 ? `down to ${n0(floorOf(s, y))}` : 'quiet'} in ${settleYears(s, y).toFixed(1)} years` : ''}</b></div>${meter(y.unrest!, 100, y.unrest! > 40 ? 'low' : 'mid')}<small>It yields ${n0(y.unrest! / 1.3)}% less.${y.unrest! > 40 ? ' With a thin garrison and no fleet near, it may rise.' : ''}</small>`;
   h += forecast(s, y);
   if (serves(s, y.owner, s.player)) return `${h}<h3>Who runs it</h3>${vassalRow(s, s.realms[y.owner])}<div class="row wrap">${btn('Loyalty and oath', 'realm', y.owner, { cls: 'primary' })}</div>`;
   if (!mine) {

@@ -8,6 +8,9 @@ import { HOLDS } from '../dynasty/gen.ts';
 import { LAWS, foundBlock, level } from '../dynasty/law.ts';
 import { buyRow } from './affairs.ts';
 import { FORT, PLAN, covered, garrCap, gate, levelOf, maxOf, nameOf, planned, queueBlock, zoneOf, reach, sealed, shield, shields, siegeForecast } from '../dynasty/worlds.ts';
+import { PEOPLES, bond, cultOf } from '../dynasty/culture.ts';
+import { holdout, orbitOf, yearsText } from '../dynasty/ground.ts';
+import { cultureBox, holdBox, peopleBox } from './ground.ts';
 import { GIVES, KIND, fortName, richText, siegeText } from './planet.ts';
 import { GUARD, front, fronts, type Front } from '../dynasty/fronts.ts';
 import { command, halve, split } from '../dynasty/actions.ts';
@@ -69,14 +72,19 @@ function alerts(s: State): string {
   const r = me(s), out: string[] = [];
   const add = (cls: string, text: string, act: string, a: string | number = '', why = '') => out.push(`<div class="alert ${cls}" data-act="${act}" data-a="${a}"${tip(why)}>${text}</div>`);
   for (const y of held(s, r.id)) {
+    if (y.land) continue;
     if (y.siege > 0) add('bad', `${y.name} is under siege`, 'sys', y.id);
     else if (y.occ && y.occ !== r.id) add('bad', `${y.name} is occupied by ${s.realms[y.occ].name}`, 'sys', y.id);
   }
   for (const f of s.fleets) if (f.realm === r.id && !f.fort && supplyFrac(f) < 0.25 && !fedHere(s, f) && !(f.path.length && s.systems[f.path[f.path.length - 1]].owner === r.id)) add('bad', `${esc(f.name)} is running out of supply. Click to pull it back.`, 'resupply', f.id, 'It fills up by itself anywhere on your own ground, and within two jumps of a naval base.');
+  for (const y of s.systems) if (y.land && (y.owner === r.id || y.land.by === r.id)) {
+    const L = y.land, def = y.owner === r.id, fight = L.regs.some(u => u.side), gone = orbitOf(s, y) !== 1;
+    add(def ? 'bad' : gone ? 'bad' : 'info', `${def ? `${y.name} holds out` : `${y.name} still holds out against you`}: food for ${yearsText(L.stock)}${fight ? ', fighting on the ground' : ''}${!def && gone ? '. <b>No fleet of yours in orbit</b>' : ''}`, 'ground', y.id, def ? 'Break the blockade, send regiments once the orbit is free, or wait it out.' : 'Stay until the food runs out, or land regiments and take the seat of government.');
+  }
   const send = (sys: number) => { const no = sendBlock(s, sys), f = no ? undefined : fitFleet(s, sys); return btn('Send a fleet', 'sendTo', sys, { cls: 'mini', off: no, tip: f ? `${esc(f.name)}, ${jumps(s, f.sys, sys) * JUMP} days away. It goes back to its post afterwards.` : '' }); };
   for (const x of s.risings ?? []) add('bad', `Rebels hold ${s.systems[x.sys].name}, ${Math.max(0, Math.ceil(x.until - s.day))} days until it is lost ${send(x.sys)}`, 'sys', x.sys, x.lord ? `${esc(s.chars[x.lord]?.name ?? 'Its governor')} stands behind them with the guard.` : 'People with a grudge and a few stolen hulls. One fleet is enough.');
   for (const h of s.havens ?? []) add('', `Pirates at ${s.systems[h.sys].name} take ${skim(s, h).toFixed(1)} credits a day ${send(h.sys)}`, 'sys', h.sys, 'They grow while they are left alone. Clearing them out pays 40 credits and 30 alloy. A fleet on guard within two jumps does it by itself, and keeps new ones from settling.');
-  for (const y of boiling(s).slice(0, 2)) add('', `${y.name} is close to a rising ${btn('Guard it', 'calm', y.id, { cls: 'mini', off: fitFleet(s, y.id) ? '' : 'No rested fleet is free' })}`, 'enter', y.id, `Unrest ${n0(y.unrest ?? 0)}. A fleet within a jump, walls with a garrison, or a good governor stops it. Quiet in about ${settleYears(s, y).toFixed(1)} years.`);
+  for (const y of boiling(s).slice(0, 2)) add('', `${y.name} is close to a rising ${btn('Guard it', 'calm', y.id, { cls: 'mini', off: fitFleet(s, y.id) ? '' : 'No rested fleet is free' })}`, 'enter', y.id, `Unrest ${n0(y.unrest ?? 0)}. A fleet within a jump, walls with a garrison, or a good governor stops it. Regiments stationed there help too.`);
   const now = strength(s), lost = lostWings(s, r).reduce((a, b) => a + b, 0);
   if (lost && now < r.peak * 0.7) add(now < r.peak * 0.4 ? 'bad' : '', `Your fleet is at ${n0((100 * now) / r.peak)}% of its best. Click to rebuild it.`, 'yard', '', 'Order everything you lost at once. It is built wing by wing as alloy comes in.');
   if (r.bloc) add(r.bloc.heat > 60 ? 'bad' : '', `${r.bloc.members.length} vassals stand together: the ${esc(blocName(s, r))}`, 'screen', 'court', 'Together they can demand a charter, or all leave at once. Buy the leader off, ease their oaths, or give them what they want.');
@@ -166,10 +174,10 @@ function realmPanel(s: State): string {
   <div class="kv"><span>Under your crown</span><b>${held(s, r.id).length + under(s, r.id).reduce((n, v) => n + held(s, v.id).length, 0)} systems${under(s, r.id).length > vassals(s, r.id).length ? `, ${under(s, r.id).length} realms` : ''}</b></div>
   <div class="kv"${tip('Worlds a neighbour can only reach by breaking one of your gates, or by a long way round.')}><span>Behind your walls</span><b>${sealed(s, r.id).length} of ${held(s, r.id).length}</b></div>
   <div class="kv"${tip('Rises with losses. Tired realms fold sooner, and governors start to grumble.')}><span>War weariness</span><b>${n0(r.weary)}</b></div>
-  ${tradeBox(s)}
+  ${cultureBox(s)}${tradeBox(s)}
   <div class="row wrap">${btn('Open the market', 'tab', 'market', { cls: 'mini' })}</div>
   <h3>Who is strong</h3>${rivals.map(x => `<div class="item" data-act="realm" data-a="${x.id}"><div class="grow"><b>${realmDot(x)}</b>${meter(all(x.id), top, 'neutral')}</div><small class="num"${tip(under(s, x.id).map(v => `${v.liege === x.id ? '' : '&nbsp;&nbsp;&nbsp;'}${realmDot(v)}`).join('<br>'))}>${held(s, x.id).length} sys${under(s, x.id).length ? ` +${under(s, x.id).length} vassal${under(s, x.id).length > 1 ? 's' : ''}` : ''}</small></div>`).join('')}
-  <h3>Map</h3><div class="soft">${(['food', 'ore', 'fuel', 'trade'] as const).map(k => `<span class="dot" style="--c:${GOOD_COLOR[k]}"></span>${KIND[k]}<br>`).join('')}Moving dots are haulers. T shows the trade roads. Squares around a world are its fortress stages, bars across a lane mean it is closed to enemies, and the wide bands show how far the guns of a fortress reach: worlds on a band cannot be taken while it stands. A small mountain marks a natural stronghold, a red flag pirates or rebels, an orange spark a restless world.<br><br>Right click a world to build it up. With a fleet selected, right click sends the fleet there.</div>`;
+  <h3>Map</h3><div class="soft">${(['food', 'ore', 'fuel', 'trade'] as const).map(k => `<span class="dot" style="--c:${GOOD_COLOR[k]}"></span>${KIND[k]}<br>`).join('')}Moving dots are haulers. T shows the trade roads. Squares around a world are its fortress stages, bars across a lane mean it is closed to enemies, and the wide bands show how far the guns of a fortress reach: worlds on a band cannot be taken while it stands. A small mountain marks a natural stronghold, a red flag pirates or rebels, an orange spark a restless world, a shield with a cross a world that holds out without its orbit. C shows which people lives where.<br><br>Right click a world to build it up. With a fleet selected, right click sends the fleet there.</div>`;
 }
 /** The ladder: how big the realm is, and what the next step brings. */
 function rankBox(s: State): string {
@@ -206,8 +214,10 @@ function sysPanel(s: State, id: number): string {
   if (y.hold) h += `<div class="kv"${tip(`${HOLDS[y.hold]} Walls here can go up to a Great Wall.`)}><span>Stronghold</span><b>${y.hold}</b></div>`;
   if (y.occ) h += `<div class="kv"><span>Occupied by</span>${realmDot(s.realms[y.occ])}</div>`;
   if (y.siege > 0 && y.garr > 0 && y.owner && !y.occ) h += '<div class="alert bad">Under siege. The garrison is holding.</div>';
+  else if (y.land) h += '';
   else if (y.siege > 0) h += `<div class="kv"><span>${y.owner ? 'Siege' : 'Claiming'}</span><b>${n0(y.siege)} of ${siegeDays(s, id)} days</b></div>${meter(y.siege, siegeDays(s, id), 'low')}`;
-  if (mine && (y.unrest ?? 0) >= 1) h += `<div class="kv"${tip('It yields less, and past 40 it may rise. Garrisons, a Commons, a Watch house, a good governor and a fleet overhead calm it.')}><span>Unrest</span><b class="${y.unrest! > 40 ? 'bad' : 'warn'}">${n0(y.unrest!)}, quiet in ${settleYears(s, y).toFixed(1)} years</b></div>`;
+  if (o && !o.reaver) h += peopleBox(s, y) + '<h3>Defence</h3>' + holdBox(s, y);
+  if (mine && (y.unrest ?? 0) >= 1) h += `<div class="kv"${tip('It yields less, and past 40 it may rise. Garrisons, a Commons, a Watch house, a good governor and a fleet overhead calm it.')}><span>Unrest</span><b class="${y.unrest! > 40 ? 'bad' : 'warn'}">${n0(y.unrest!)}${settleYears(s, y) > 0.05 ? `, settles in ${settleYears(s, y).toFixed(1)} years` : ''}</b></div>`;
   if (s.havens?.some(x => x.sys === id) || s.risings?.some(x => x.sys === id)) h += `<div class="alert bad" style="cursor:default">${s.risings?.some(x => x.sys === id) ? 'Rebels hold this world.' : 'Pirates live here and take their share of your trade.'}<div class="row">${btn('Send a fleet', 'sendTo', id, { cls: 'mini', off: sendBlock(s, id) })}</div></div>`;
   if (y.bastion || y.garr) h += `<div class="kv"${tip(`${FORT[y.bastion].text}<br>${gate(y) ? 'The lanes here are closed to enemies.' : ''}`)}><span>${fortName(y)}</span><b>garrison ${n0(y.garr)} of ${garrCap(y)}</b></div>`;
   if (mine) {
@@ -272,6 +282,8 @@ export function hoverTip(s: State, id: number, path: number[] | null): string {
   if (o && !o.reaver && !own(s, o.id)) { const f2 = front(s, o.id, s.player); if (f2.sys.includes(id)) h += `<br>Their strength near here ${n0(f2.cover)}`; }
   if (o && !own(s, o.id) && covered(s, y, s.player)) h += '<br><span class="warn">Cannot be taken while the fortress next to it stands</span>';
   if (y.hold) h += `<br>Natural stronghold: ${y.hold}`;
+  if (o && !o.reaver) h += `<br>${PEOPLES[cultOf(y)].name} people${bond(s, y, o) === 2 ? '' : ', under a foreign house'}`;
+  if (o && !y.occ) { const d = holdout(s, y); if (y.land) h += `<br><span class="warn">Holds out below, food for ${yearsText(y.land.stock)}</span>`; else if (d) h += `<br>Would hold out ${yearsText(d.days)} without its orbit`; }
   if (y.bastion && o) {
     h += `<br>${fortName(y)}, garrison ${n0(y.garr)}`;
     if (!own(s, o.id) && !y.occ && y.garr > 0) { const q = siegeForecast(y, f && f.realm === s.player ? fleetPower(s, f) : realmPower(s, s.player)); h += `<br>${f ? esc(f.name) : 'All you have'}: ${siegeText(q, false)}`; }

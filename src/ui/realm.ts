@@ -14,6 +14,7 @@ import { fortName, myWorlds, nextText, richText } from './planet.ts';
 import { resFace } from './portrait.ts';
 import { choose, slots } from './surface.ts';
 import { shipOrders } from './yard.ts';
+import { army, armySide } from './ground.ts';
 import { autoBox } from './autobox.ts';
 
 const line = (k: string, v: string, t = '', cls = '') => `<div class="kv"${tip(t)}><span>${k}</span><b class="${cls}">${v}</b></div>`;
@@ -96,9 +97,9 @@ function peopleSide(s: State): string {
 
 const shipsSide = (s: State) => `<h3>Your fleets</h3>${s.fleets.filter(f => f.realm === s.player && !f.fort).map(f => `<div class="item" data-act="toFleet" data-a="${f.id}"><div class="grow"><b>${esc(f.name)}</b><small>${s.systems[f.sys].name}${s.chars[f.cmd] ? `, ${esc(fullName(s, s.chars[f.cmd]))}` : ''}. Supply ${n0((100 * f.supply) / Math.max(1, supplyCap(f)))}%</small></div><b class="num">${n0(fleetPower(s, f))}</b></div>`).join('') || '<small>None.</small>'}`;
 
-const TABS: [Tab, string][] = [['worlds', 'Worlds'], ['stations', 'Stations'], ['market', 'Market'], ['people', 'People'], ['ships', 'Ships']];
+const TABS: [Tab, string][] = [['worlds', 'Worlds'], ['stations', 'Stations'], ['market', 'Market'], ['people', 'People'], ['ships', 'Ships'], ['army', 'Army']];
 export function realmPage(s: State): string {
-  const main = { worlds, stations: worlds, market, people, ships: shipOrders }[G.tab](s), side = { worlds: worldsSide, stations: stationsSide, market: marketSide, people: peopleSide, ships: shipsSide }[G.tab](s);
+  const main = { worlds, stations: worlds, market, people, ships: shipOrders, army }[G.tab](s), side = { worlds: worldsSide, stations: stationsSide, market: marketSide, people: peopleSide, ships: shipsSide, army: armySide }[G.tab](s);
   return `<div class="realm"><nav class="row">${TABS.map(([id, n]) => btn(n, 'tab', id, { cls: G.tab === id ? 'on' : '' })).join('')}</nav><section class="main ${G.tab}">${main}</section><section class="side">${side}</section></div>`;
 }
 

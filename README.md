@@ -25,6 +25,7 @@ it you can still leave battles to your commander. The game saves itself in the b
 | B | Build ships, and rebuild what you lost |
 | N | Auto build on or off: worlds and ships. Each has its own switch on the left of the galaxy map |
 | T | Show or hide the trade roads |
+| C | Colour the map by who lives there instead of who rules |
 | G | Put the selected fleet on guard where it is, or stand it down |
 | Left click | Select. Drag pans, the wheel zooms |
 | Right click | With no fleet selected: open that world and build it up. With one selected: send it there, or hunt down the enemy fleet you clicked |
@@ -46,12 +47,13 @@ F1 for the list.
   `pacts.ts` is what makes and breaks a pact and what a crown's word means for its vassals; `deals.ts` is treaties, guarantees, buying worlds, stirring trouble and sending a vassal to war;
   `trade.ts` is trade roads, tolls and shut gates;
   `order.ts` is unrest, rebels and pirates; `asks.ts` is requests and ranks; `station.ts` is the people who live on your worlds;
+  `culture.ts` is peoples, the houses they look up to and how a world changes; `ground.ts` is regiments, worlds that hold out and the war on the surface;
   `auto.ts` is auto build for the player's realm;
   `minds.ts` is how a ruler's character shapes a war; `migrate.ts` brings old saves up to date.
 - `src/battle/` the battle: `sim/` (fixed step, headless), `render/` (WebGL2), `ui/`. Adapted from Voidline Armada.
   `setup.ts` turns a clash on the map into a battle; `finishBattle` in `dynasty/war.ts` takes the survivors back.
 - `src/ui/` the screens. `realm.ts` is Worlds with the market, `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use.
-  `land.ts` paints who owns the space between the systems. `yard.ts` is ordering ships, `crown.ts` is your realm's name, its vassals and institutions. `affairs.ts` is claims, deals, skills and the next generation. `planet.ts` and `worldview.ts` are the screen of one world, `surface.ts` its districts, slots and queue, `icons.ts` the drawn building icons.
+  `land.ts` paints who owns the space between the systems. `yard.ts` is ordering ships, `crown.ts` is your realm's name, its vassals and institutions. `affairs.ts` is claims, deals, skills and the next generation. `planet.ts` and `worldview.ts` are the screen of one world, `surface.ts` its districts, slots and queue, `icons.ts` the drawn building icons. `ground.ts` is the surface battlefield, the Army tab and the boxes about people.
   Panels are HTML strings with `data-act` buttons; the maps are canvases.
 
 Ship sizes and prices exist in both layers (`dynasty/core.ts` and `battle/sim/defs.ts`). A test fails if they differ.
@@ -71,6 +73,7 @@ node --experimental-strip-types scripts/blobs.ts 2000 4 alloy   the same, for th
 node --experimental-strip-types scripts/stacks.ts 2 40   how many enemy fleets, and how small, are inside a realm at war
 node --experimental-strip-types scripts/friends.ts 6 24   a bot that befriends everybody and attacks the weakest: how far does it get?
 node --experimental-strip-types scripts/tree.ts 2 60   do claims, vassals of vassals and institutions come up by themselves?
+node --experimental-strip-types scripts/ground.ts   how long a capital holds out, starved or stormed, with and without shelters
 npm run autobuild                     what auto build does for a player who only answers battles
 npm run build                         typecheck and bundle
 ```

@@ -17,6 +17,8 @@ export class GalaxyView {
   hover: Pick = { sys: -1, fleet: 0 };
   /** Show who trades with whom. */
   roads = false;
+  /** Show which people lives where. */
+  peoples = false;
   private stars: [number, number, number, number][] = [];
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
@@ -71,7 +73,7 @@ export class GalaxyView {
     const c = this.ctx, z = this.zoom;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // Every bit of space between the systems belongs to somebody, or visibly to nobody.
-    this.land.draw(c, s, { x: this.x, y: this.y, zoom: z, w: this.w, h: this.h, dpr: this.dpr, oy: 12 });
+    this.land.draw(c, s, { x: this.x, y: this.y, zoom: z, w: this.w, h: this.h, dpr: this.dpr, oy: 12 }, this.peoples);
     for (const [a, b, r, o] of this.stars) {
       const px = ((a * 1.4 * this.w - this.x * z * 0.12) % (this.w * 1.02) + this.w * 1.02) % (this.w * 1.02);
       const py = ((b * 1.4 * this.h - this.y * z * 0.12) % (this.h * 1.02) + this.h * 1.02) % (this.h * 1.02);
@@ -200,6 +202,13 @@ export class GalaxyView {
         const q = 5 * Math.max(0.8, Math.min(1.3, z)), ux = px + size + 6, uy = py - size - 2;
         c.globalAlpha = 0.55 + Math.min(0.45, y.unrest! / 100); c.fillStyle = y.unrest! > 40 ? '#e06c6c' : '#e0a050';
         c.beginPath(); c.moveTo(ux, uy - q * 1.5); c.lineTo(ux + q, uy + q * 0.3); c.lineTo(ux + q * 0.3, uy + q * 0.1); c.lineTo(ux + q * 0.2, uy + q * 1.4); c.lineTo(ux - q, uy - q * 0.1); c.lineTo(ux - q * 0.2, uy - q * 0.1); c.closePath(); c.fill(); c.globalAlpha = 1;
+      }
+      if (y.land) {
+        // Holding out without an orbit: a shield with crossed rifles, visible from far out.
+        const q = 9 * Math.max(0.9, Math.min(1.4, z)), ux = px, uy = py + size + q + 4, mine = y.owner === s.player || y.land.by === s.player;
+        c.fillStyle = mine ? '#e06c6c' : '#8a847a'; c.strokeStyle = '#12110f'; c.lineWidth = 2;
+        c.beginPath(); c.moveTo(ux - q * 0.8, uy - q * 0.8); c.lineTo(ux + q * 0.8, uy - q * 0.8); c.lineTo(ux + q * 0.8, uy + q * 0.1); c.quadraticCurveTo(ux + q * 0.6, uy + q * 0.8, ux, uy + q); c.quadraticCurveTo(ux - q * 0.6, uy + q * 0.8, ux - q * 0.8, uy + q * 0.1); c.closePath(); c.stroke(); c.fill();
+        c.lineWidth = 1.6; c.beginPath(); c.moveTo(ux - q * 0.4, uy - q * 0.4); c.lineTo(ux + q * 0.4, uy + q * 0.4); c.moveTo(ux + q * 0.4, uy - q * 0.4); c.lineTo(ux - q * 0.4, uy + q * 0.4); c.stroke();
       }
       if (trouble.has(y.id)) {
         // Pirates or rebels: a red flag that can be seen from far out.
