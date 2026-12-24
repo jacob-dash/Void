@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "autobuild": "node --experimental-strip-types --no-warnings scripts/autobuild.ts",
     "longrun": "node --experimental-strip-types --no-warnings scripts/longrun.ts"
   },
   "devDependencies": {

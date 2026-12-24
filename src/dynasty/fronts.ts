@@ -3,7 +3,7 @@
 // matters as much as how many you have.
 
 import {
-  COVER, allied, clamp, enemiesOf, fleetPower, held, hostile, jumps, near, nearest, neighbours, realmPower, type Fleet, type State,
+  COVER, JUMP, allied, clamp, enemiesOf, fleetPower, held, hostile, jumps, near, nearest, neighbours, realmPower, type Fleet, type State,
 } from './core.ts';
 import { orderFleet } from './economy.ts';
 import { wall } from './worlds.ts';
@@ -52,7 +52,8 @@ export const exposed = (s: State, r: number, by: number): number => {
 /** Enemy strength in a system, plus most of what could join it from next door. */
 export function strengthMap(s: State, r: number): { at: Map<number, number>; near: (id: number) => number } {
   const at = new Map<number, number>();
-  for (const f of s.fleets) if (!f.rout && hostile(s, f.realm, r)) at.set(f.sys, (at.get(f.sys) ?? 0) + fleetPower(s, f));
+  // A fleet more than halfway down a lane counts where it is going, not where it left.
+  for (const f of s.fleets) if (!f.rout && hostile(s, f.realm, r)) { const id = f.path.length && f.t >= JUMP / 2 ? f.path[0] : f.sys; at.set(id, (at.get(id) ?? 0) + fleetPower(s, f)); }
   return { at, near: id => (at.get(id) ?? 0) + near(s, id).reduce((n, q) => n + (at.get(q) ?? 0), 0) * 0.85 };
 }
 

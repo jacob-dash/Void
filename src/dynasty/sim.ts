@@ -1,6 +1,7 @@
 // One day of the galaxy. The player's own battles and decisions stop the clock.
 
 import { held, me, realmList, seated, vassals, type State } from './core.ts';
+import { autoTick } from './auto.ts';
 import { economyTick, moveTick } from './economy.ts';
 import { storyTick, viewEvent } from './events.ts';
 import { POST_IDS } from './actions.ts';
@@ -23,6 +24,7 @@ export function tick(s: State): void {
   if (s.battle) return;
   siegeTick(s);
   worldTick(s);
+  autoTick(s);
   economyTick(s);
   stationTick(s);
   warScoreTick(s);

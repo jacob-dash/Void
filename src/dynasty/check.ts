@@ -1,5 +1,5 @@
 // Things that must always be true of a state. Used by the tests and long runs.
-import { adult, crown, seatOf, shipCount, type State } from './core.ts';
+import { JUMP, adult, crown, near, seatOf, shipCount, type State } from './core.ts';
 import { garrCap, sites, used } from './worlds.ts';
 
 export function problems(s: State): string[] {
@@ -54,6 +54,8 @@ export function problems(s: State): string[] {
   for (const f of s.fleets) {
     if (ids.has(f.id)) bad('duplicate fleet'); ids.add(f.id);
     if (!s.realms[f.realm]?.alive) bad(`${f.name} serves a dead realm`);
+    if (f.path.length && !(f.t >= 0 && f.t < JUMP)) bad(`${f.name} is ${f.t} days into a lane of ${JUMP}`);
+    if (f.path.length && !near(s, f.sys).includes(f.path[0])) bad(`${f.name} is on a lane that does not exist`);
     num(shipCount(f), f.name); num(f.supply, `${f.name} supply`); num(f.worn, `${f.name} worn`);
     const c = s.chars[f.cmd];
     if (f.cmd && (!c || c.died || c.realm !== f.realm || c.heldBy || !adult(s, c))) bad(`${f.name} of ${s.realms[f.realm]?.name} has a bad commander ${c?.name}`);

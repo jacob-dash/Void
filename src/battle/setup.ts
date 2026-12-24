@@ -11,7 +11,7 @@ export function setupFrom(s: State, p: Pending): BattleSetup {
   const y = s.systems[p.sys], foe = s.chars[p.b.cmd];
   const steady = (d: Side) => {
     const c = s.chars[d.cmd];
-    return (d.realm === y.owner && !y.occ ? 12 : 0) + (alive(c) ? (has(c, 'bold') ? 10 : has(c, 'craven') ? -10 : 0) : -4);
+    return (!p.lane && d.realm === y.owner && !y.occ ? 12 : 0) + (alive(c) ? (has(c, 'bold') ? 10 : has(c, 'craven') ? -10 : 0) : -4);
   };
   const plan = !alive(foe) ? 'line' : has(foe, 'bold') || has(foe, 'wrathful') ? 'wedge' : has(foe, 'sly') || foe.skills.guile > 6 ? 'pincer' : has(foe, 'patient') ? 'oblique' : 'line';
   const flank = (d: Side) => s.fleets.filter(f => d.fleets.includes(f.id) && (f.fort || d.help.some(h => h.id === f.id))).map(f => ({ name: f.name, ships: f.ships.map(Math.round) }));

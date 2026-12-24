@@ -118,7 +118,7 @@ export function worldTick(s: State): void {
   // Your own planned worlds, walls before anything else.
   const me = s.realms[s.player];
   // Ships on order come before walls.
-  if (day % 5 || s.autopilot || !me || me.orders.length) return;
+  if (day % 5 || s.autopilot || !me || me.orders.length || me.autoBuild?.worlds) return;
   const list = s.systems.filter(y => y.owner === me.id && !y.lord && y.plan && !y.job && !y.occ).sort((a, b) => (a.plan === 'fortress' ? 0 : 1) - (b.plan === 'fortress' ? 0 : 1) || used(a) - used(b));
   for (const y of list) {
     const k = nextStep(s, y, y.plan);

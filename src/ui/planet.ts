@@ -16,6 +16,8 @@ import {
 } from '../dynasty/worlds.ts';
 import { siegeDays } from '../dynasty/war.ts';
 import { cede, fealty, makeVassal } from '../dynasty/vassals.ts';
+import { purpose } from '../dynasty/auto.ts';
+import { autoRow } from './autobox.ts';
 import { vassalRow } from './crown.ts';
 import { G, acts, btn, close, esc, fig, meter, n0, open, realmDot, signed, tip, toast, tone, whyList, the } from './ctx.ts';
 import { charFace } from './portrait.ts';
@@ -49,7 +51,8 @@ export function planetLeft(s: State): string {
   const have = used(y), room = sites(s, y);
   h += `<div class="kv"${tip('Every stage of anything takes one place. Rich worlds have more room, your home the most. That is why you cannot have everything everywhere.')}><span>Room used</span><b>${have} of ${room}</b></div><div class="pips">${Array.from({ length: Math.max(have, room) }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</div>
   <h3>What is this world for?</h3>${PLANS.map(k => `<div class="check ${y.plan === k ? 'on' : ''}" data-act="plan" data-a="${y.id}" data-b="${y.plan === k ? '' : k}"${tip(PLAN[k].text)}><i></i><div class="grow">${PLAN[k].name}</div></div>`).join('')}
-  <small>${v ? `${esc(ruler(s, v).name)} decides here${y.plan ? ', and builds this when there is alloy to spare' : `, and left alone ${STYLE[styleOf(ruler(s, v))].toLowerCase()}`}. You can ask for a plan while they are loyal, or pay for something yourself.` : !y.plan ? 'Choose one and it builds itself up. Or build by hand below.' : !next ? 'Everything the plan asks for is built.' : l ? `${esc(lord.name)} follows this out of ${lord.fem ? 'her' : 'his'} own purse.` : `Next: ${next === 'fort' ? FORT[y.bastion + 1].name : BUILD[next].name}, once you have ${buildCost(y, next).alloy + RESERVE} alloy. Fortress worlds go first.`}</small>
+  <small>${v ? `${esc(ruler(s, v).name)} decides here${y.plan ? ', and builds this when there is alloy to spare' : `, and left alone ${STYLE[styleOf(ruler(s, v))].toLowerCase()}`}. You can ask for a plan while they are loyal, or pay for something yourself.` : !y.plan ? (me(s).autoBuild?.worlds && !y.lord ? `Auto build treats it as ${{ fortress: 'a fortress', industry: 'an industry', hub: 'a hub' }[purpose(s, y)]} world. Choose one to decide yourself.` : 'Choose one and it builds itself up. Or build by hand below.') : !next ? 'Everything the plan asks for is built.' : l ? `${esc(lord.name)} follows this out of ${lord.fem ? 'her' : 'his'} own purse.` : `Next: ${next === 'fort' ? FORT[y.bastion + 1].name : BUILD[next].name}, once you have ${buildCost(y, next).alloy + RESERVE} alloy. Fortress worlds go first.`}</small>
+  ${v ? '' : autoRow(s, 'worlds', 'Build up all my worlds by itself')}
   <h3>${v ? 'Pay for it yourself' : 'Build now'}</h3>${BUILDS.map(k => buildRow(s, y, k)).join('')}`;
   return h;
 }

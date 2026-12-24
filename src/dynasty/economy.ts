@@ -376,16 +376,78 @@ export function fleetPath(s: State, f: Fleet, to: number): number[] | null {
 }
 export function orderFleet(s: State, f: Fleet, to: number): boolean {
   if (f.rout) return false;
+  f.chase = 0;
   const p = fleetPath(s, f, to);
   if (!p) return false;
   if (!(f.path.length && f.t > 0)) f.t = 0;
   f.path = p;
   return true;
 }
+/** A fleet on the hunt is this much faster than one on the march. */
+export const HUNT = 1.25;
+/** Crews this tired break off a hunt. */
+const SPENT = 0.85;
+const pace = (f: Fleet) => (f.supply <= 0 ? 0.6 : 1) * (f.chase && !f.rout ? HUNT : 1);
+/** Where to go to catch a fleet: the first system on its way we can reach before it does. */
+export function intercept(s: State, f: Fleet, g: Fleet): number {
+  if (!g.path.length) return g.sys;
+  // Already coming at each other down the same lane.
+  if (f.path.length && f.t > 0 && f.path[0] === g.sys && g.path[0] === f.sys) return g.sys;
+  for (let i = 0; i < Math.min(8, g.path.length); i++) {
+    const p = fleetPath(s, f, g.path[i]);
+    if (p && (p.length * JUMP - (p.length ? f.t : 0)) / HUNT <= ((i + 1) * JUMP - g.t) / pace(g)) return g.path[i];
+  }
+  return g.path[g.path.length - 1];
+}
+/** Hunting fleets keep changing course after the fleet they are after. */
+export function huntTick(s: State): void {
+  for (const f of s.fleets) {
+    if (!f.chase) continue;
+    const g = s.fleets.find(o => o.id === f.chase), on = g && shipCount(g) >= 1 && hostile(s, f.realm, g.realm) ? g : undefined;
+    const to = on && !f.rout && f.worn <= SPENT ? intercept(s, f, on) : -1;
+    const p = to < 0 ? null : to === f.sys && !(f.path.length && f.t > 0) ? [] : fleetPath(s, f, to);
+    if (p) { f.path = p; if (!p.length) f.t = 0; else f.worn = Math.min(1, f.worn + 0.003); continue; }
+    f.chase = 0;
+    if (f.rout) continue;
+    f.path = f.t > 0 ? f.path.slice(0, 1) : [];
+    if (f.realm === s.player && !s.autopilot) log(s, 'war', !on ? `${f.name} has nobody left to hunt.` : f.worn > SPENT ? `${f.name} breaks off the hunt: the crews are spent.` : `${f.name} breaks off the hunt: there is no way through.`, true);
+  }
+}
+/** Enemies on the same lane stop where they meet instead of passing through each other. */
+function meetings(s: State): Map<Fleet, number> {
+  const lanes = new Map<string, Fleet[]>(), stop = new Map<Fleet, number>();
+  for (const f of s.fleets) {
+    if (!f.path.length || f.rout || shipCount(f) < 1) continue;
+    const k = laneKey(f);
+    lanes.set(k, [...(lanes.get(k) ?? []), f]);
+  }
+  const halt = (f: Fleet, t: number) => stop.set(f, Math.min(stop.get(f) ?? Infinity, t));
+  for (const list of lanes.values()) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    let f = list[i], g = list[j];
+    if (!hostile(s, f.realm, g.realm)) continue;
+    if (f.sys !== g.sys) {
+      const gap = JUMP - f.t - g.t, both = pace(f) + pace(g);
+      if (gap > both) continue;
+      const m = f.t + (Math.max(0, gap) * pace(f)) / both;
+      halt(f, m); halt(g, JUMP - m);
+    } else {
+      // The one behind catches up.
+      if (f.t > g.t) [f, g] = [g, f];
+      const t = g.t + pace(g);
+      if (t < JUMP && f.t + pace(f) >= t) { halt(f, t); halt(g, t); }
+    }
+  }
+  return stop;
+}
+export const laneKey = (f: Fleet) => `${Math.min(f.sys, f.path[0])}-${Math.max(f.sys, f.path[0])}`;
 export function moveTick(s: State): void {
+  huntTick(s);
+  const stop = meetings(s);
   for (const f of s.fleets) {
     if (!f.path.length) { f.rout = false; continue; }
-    f.t += f.supply <= 0 ? 0.6 : 1;
+    const t = stop.get(f);
+    if (t !== undefined && t < f.t + pace(f)) { f.t = t; continue; }
+    f.t += pace(f);
     if (f.t < JUMP) continue;
     f.t = 0;
     f.came = f.sys;

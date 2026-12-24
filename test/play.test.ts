@@ -2,7 +2,7 @@
 // the interface calls, so it covers every decision the bots never see.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, vassals, wingCount, type State } from '../src/dynasty/core.ts';
+import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, vassals, wingCount, type State, hostile } from '../src/dynasty/core.ts';
 import * as A from '../src/dynasty/actions.ts';
 import * as H from '../src/dynasty/houses.ts';
 import * as V from '../src/dynasty/vassals.ts';
@@ -24,7 +24,9 @@ function act(s: State, q: { rng: number }): void {
   const r = me(s), others = realmList(s).filter(x => x.id !== r.id), o = pick(q, others);
   if (!o) return;
   const fleets = s.fleets.filter(f => f.realm === r.id), f = fleets.length ? pick(q, fleets) : null, lands = held(s, r.id), y = pick(q, lands);
-  switch (int(q, 0, 32)) {
+  switch (int(q, 0, 34)) {
+    case 33: { const g = s.fleets.filter(x => hostile(s, x.realm, r.id) && !x.rout); if (f && !f.rout && !f.levy && g.length) f.chase = pick(q, g).id; break; }
+    case 34: if (chance(q, 0.2)) r.autoBuild = { worlds: chance(q, 0.5), ships: chance(q, 0.5), rooms: chance(q, 0.5) }; break;
     case 0: case 1: case 2: case 3: { const k = pick(q, Object.keys(MODS).filter(x => x !== 'hall')); A.buyModule(s, k, int(q, 0, GRID_W - 1), int(q, 0, GRID_H - 1)); break; }
     case 4: queueWing(s, r, int(q, 1, CLS_NAME.length - 1)); break;
     case 5: A.buyHauler(s); break;

@@ -191,6 +191,8 @@ export interface Realm {
   rally: number;
   /** Buy haulers without being asked. */
   autoHaul: boolean;
+  /** What gets built without being asked. Player only (missing = nothing). */
+  autoBuild?: AutoBuild;
   /** Realm this one broke away from. */
   from: number;
   lastWar: number;
@@ -202,6 +204,8 @@ export interface Realm {
   /** The largest fleet of recent years, slowly forgotten. Yards rush to replace a disaster. */
   peak: number;
 }
+
+export interface AutoBuild { worlds: boolean; ships: boolean; rooms: boolean }
 
 export interface Dyn { id: number; name: string; color: string }
 
@@ -234,6 +238,8 @@ export interface Fleet {
   came: number;
   /** A garrison called out for one battle. */
   fort: boolean;
+  /** The enemy fleet it is hunting (0 or missing = none). */
+  chase?: number;
 }
 
 export interface Convoy {
@@ -309,8 +315,15 @@ export interface Station {
 }
 
 /** `help` lists the fleets that join from next door, and the system each comes from. */
-export interface Side { realm: number; fleets: number[]; cmd: number; power: number; help: { id: number; sys: number }[] }
-export interface Pending { sys: number; a: Side; b: Side; day: number }
+export interface Side { realm: number; fleets: number[]; cmd: number; power: number; help: { id: number; sys: number }[]; /** Out on a lane: the end this side came from. Friends from there are no surprise to anyone. */ from?: number }
+export interface Pending {
+  /** Where it happens. For a fight out on a lane, the nearer end. */
+  sys: number; a: Side; b: Side; day: number;
+  /** Both ends of the lane, when the fleets met between systems. */
+  lane?: [number, number];
+}
+/** "at Orun", or "between Orun and Vesh" for a fight out on a lane. */
+export const place = (s: State, p: { sys: number; lane?: [number, number] }) => (p.lane ? `between ${s.systems[p.lane[0]].name} and ${s.systems[p.lane[1]].name}` : `at ${s.systems[p.sys].name}`);
 
 export interface State {
   v: number;
