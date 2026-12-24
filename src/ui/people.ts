@@ -12,6 +12,7 @@ import { callBanners, lordWish, rebels } from '../dynasty/politics.ts';
 import { sideOf } from '../dynasty/war.ts';
 import { G, acts, ask, btn, close, esc, fig, go, link, meter, n0, open, realmDot, signed, tip, toast, tone, whyList } from './ctx.ts';
 import { lordLine } from './panels.ts';
+import { freeBlock } from '../dynasty/houses.ts';
 import { charFace } from './portrait.ts';
 
 const SK: Record<Skill, [string, string]> = {
@@ -80,6 +81,7 @@ export function card(s: State, c: Char): string {
 
   h += '<h3>Do</h3>';
   const b: string[] = [];
+  if (mine && r.lords[c.id]) b.push(btn('Make them a free house', 'freeHouse', c.id, { off: freeBlock(s, c.id), tip: 'They leave with their worlds and rule as your client: tribute, and ships in your wars.' }));
   if (c.heldBy === s.player && !c.ward && !mine) {
     h += ask('Offer them a place', 'recruit', c.id, recruitOffer(s, c));
     b.push(btn(`Ransom for ${ransomPrice(s, c)}`, 'ransom', c.id), btn('Send home', 'free', c.id), btn('Execute', 'kill', c.id, { cls: 'danger' }));

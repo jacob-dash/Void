@@ -1,9 +1,10 @@
 // The galaxy map: territory, lanes, freight you can watch, and fleets.
 
-import { JUMP, enemiesOf, hostile, jumps, shipCount, supplyFrac, type Fleet, type Good, type State } from '../dynasty/core.ts';
+import { JUMP, enemiesOf, hostile, jumps, near, shipCount, supplyFrac, type Fleet, type Good, type State } from '../dynasty/core.ts';
 import { fleetPath } from '../dynasty/economy.ts';
 import { GUARD } from '../dynasty/fronts.ts';
 import { siegeDays } from '../dynasty/war.ts';
+import { gate, shields } from '../dynasty/worlds.ts';
 
 export const GOOD_COLOR: Record<Good | 'supply', string> = { food: '#8fbf7a', ore: '#c98f5f', fuel: '#6fb3c7', trade: '#e0c060', supply: '#f0ece4' };
 
@@ -107,6 +108,20 @@ export class GalaxyView {
       c.beginPath(); c.moveTo(this.sx(A.x), this.sy(A.y)); c.lineTo(this.sx(B.x), this.sy(B.y)); c.stroke();
     }
 
+    // Gates: a bar across every lane they close.
+    for (const y of s.systems) {
+      if (!gate(y)) continue;
+      const px = this.sx(y.x), py = this.sy(y.y);
+      for (const id of near(s, y.id)) {
+        const o = s.systems[id];
+        if (o.owner === y.owner) continue;
+        const dx = this.sx(o.x) - px, dy = this.sy(o.y) - py, d = Math.hypot(dx, dy) || 1, k = Math.min(d * 0.4, 32 * z), l = 8 * Math.max(0.6, Math.min(1.4, z));
+        const mx = px + (dx / d) * k, my = py + (dy / d) * k;
+        c.strokeStyle = s.realms[y.owner].color; c.lineWidth = 3.5 * Math.max(0.6, Math.min(1.2, z));
+        c.beginPath(); c.moveTo(mx - (dy / d) * l, my + (dx / d) * l); c.lineTo(mx + (dy / d) * l, my - (dx / d) * l); c.stroke();
+      }
+    }
+
     // What each posted fleet watches over.
     for (const f of s.fleets) {
       if (f.realm !== s.player || f.post < 0) continue;
@@ -163,14 +178,30 @@ export class GalaxyView {
       c.beginPath(); c.arc(px, py, size * 0.45, 0, 7); c.fill();
       if (seat) { c.strokeStyle = r.color; c.lineWidth = 1; c.beginPath(); c.arc(px, py, size + 4, 0, 7); c.stroke(); }
       if (y.lord) { c.fillStyle = r?.color ?? '#888'; c.beginPath(); c.moveTo(px - 4, py - size - 3); c.lineTo(px, py - size - 9); c.lineTo(px + 4, py - size - 3); c.fill(); }
+      if (y.bastion) {
+        // One short stretch of wall per fortress stage, dim while the garrison is spent.
+        const q = size + 6 + (seat ? 3 : 0), a = Math.PI / 3;
+        c.strokeStyle = r?.color ?? '#8a847a'; c.lineWidth = Math.max(1.4, 3 * Math.min(1.2, z)); c.globalAlpha = y.garr > 0 ? 1 : 0.35;
+        for (let i = 0; i < y.bastion; i++) { const at = -Math.PI / 2 + i * a; c.beginPath(); c.moveTo(px + Math.cos(at + 0.1) * q, py + Math.sin(at + 0.1) * q); c.lineTo(px + Math.cos(at + a - 0.1) * q, py + Math.sin(at + a - 0.1) * q); c.stroke(); }
+        c.globalAlpha = 1;
+      }
+      if (y.port) { c.fillStyle = '#e0c060'; c.fillRect(px - size - 6, py + 2, 5, 5); }
+      if (y.owner === s.player && z > 0.4 && !gate(y) && y.plan !== 'fortress' && shields(s, s.player, y.id).length > 1) {
+        // A crossing worth a wall.
+        c.strokeStyle = '#e48a6c'; c.lineWidth = 1.6; c.setLineDash([4, 4]); const q = size + 11;
+        c.strokeRect(px - q, py - q, q * 2, q * 2); c.setLineDash([]);
+      }
       if (y.depot >= 0) { c.fillStyle = '#ece8e1'; c.fillRect(px + size + 1, py + 2, 5, 5); }
       if (y.occ) {
         // Occupied: ring in the enemy's colour.
         c.strokeStyle = s.realms[y.occ].color; c.lineWidth = 3; c.setLineDash([5, 4]); c.beginPath(); c.arc(px, py, size + 4, 0, 7); c.stroke(); c.setLineDash([]);
       }
-      if (y.siege > 0) {
+      if (y.siege > 0 && !(y.garr > 0 && y.owner && !y.occ)) {
         c.strokeStyle = '#e06c6c'; c.lineWidth = 3;
         c.beginPath(); c.arc(px, py, size + 9, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * y.siege) / siegeDays(s, y.id)); c.stroke();
+      } else if (y.siege > 0) {
+        // Guns against walls: the ring pulses and there is no countdown yet.
+        c.strokeStyle = `rgba(224,108,108,${0.55 + 0.35 * Math.sin(now / 220)})`; c.lineWidth = 3; c.beginPath(); c.arc(px, py, size + 14, 0, 7); c.stroke();
       }
       if (z > 0.5) {
         c.font = `${seat ? '600 ' : ''}${Math.round(11.5 * Math.max(0.9, Math.min(1.25, z)))}px "Segoe UI", sans-serif`;

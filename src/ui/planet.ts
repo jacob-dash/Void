@@ -1,0 +1,138 @@
+// The two panels beside a world: what to build and what it is for on the left, how well it
+// is defended and who runs it on the right. Also the dialog that installs a house on it.
+
+import {
+  JUMP, adult, age, allied, fleetPower, fullName, isLord, me, near, neighbours, realmPower, ruler,
+  type Build, type Char, type Plan, type State, type Sys,
+} from '../dynasty/core.ts';
+import { develop, doRecruit, recruitOffer, type Offer } from '../dynasty/actions.ts';
+import { DEPOT_CAP, LOAD, PILE_CAP, haulsFor, jumps, portPay, yieldOf } from '../dynasty/economy.ts';
+import { NEW_HOUSE, clients, freeBlock, hopefuls, installInvited, installNew, inviteOffer, invitees, setFree, type Hopeful } from '../dynasty/houses.ts';
+import { loyalty, opinion } from '../dynasty/people.ts';
+import { grant, lordCandidates } from '../dynasty/politics.ts';
+import {
+  BUILD, BUILDS, FORT, FORT_MAX, PLAN, PLANS, RESERVE, STYLE, buildBlock, buildCost, garrCap, gate, levelOf, nextStep, shield, shields, siegeForecast, sites, styleOf, used,
+  type Siege,
+} from '../dynasty/worlds.ts';
+import { siegeDays } from '../dynasty/war.ts';
+import { G, acts, btn, close, esc, fig, meter, n0, open, realmDot, signed, tip, toast, tone, whyList } from './ctx.ts';
+import { charFace } from './portrait.ts';
+
+export const KIND = { food: 'Farm world', ore: 'Ore belts', fuel: 'Gas giant', trade: 'Trade world' } as const;
+export const GIVES = { food: 'food', ore: 'ore', fuel: 'fuel', trade: 'credits' } as const;
+export const richText = (y: Sys) => `${KIND[y.kind]}, ${['', 'poor', 'fair', 'rich', 'very rich', 'very rich'][Math.min(5, y.rich)]}`;
+
+/** "loses 62% in 34 days" or "cannot break it". `for you` picks the colour from the defender's side. */
+export function siegeText(q: Siege, defending: boolean): string {
+  const good = defending ? q.loss > 0.45 : q.loss < 0.35;
+  if (!q.wins) return `<b class="${defending ? 'ok' : 'bad'}">cannot break it</b>`;
+  if (!q.days) return `<b class="${defending ? 'bad' : 'ok'}">walks in</b>`;
+  return `<b class="${good ? 'ok' : q.loss > 0.45 || defending ? 'warn' : ''}">${n0(q.loss * 100)}% lost, ${q.days} days</b>`;
+}
+export const fortName = (y: Sys) => (y.bastion ? FORT[y.bastion].name : 'No walls');
+
+function buildRow(s: State, y: Sys, k: Build): string {
+  const lvl = levelOf(y, k), max = BUILD[k].max, c = buildCost(y, k), no = buildBlock(s, me(s), y, k), job = y.job?.kind === k ? y.job : null;
+  const text = k === 'fort' ? (lvl < FORT_MAX ? `Next, ${FORT[lvl + 1].name}: ${FORT[lvl + 1].text}` : FORT[lvl].text) : BUILD[k].text;
+  return `<div class="buy" style="align-items:flex-start"><div><b>${BUILD[k].name}</b> ${max > 1 ? `<span class="dim">${lvl}/${max}</span>` : ''}<small>${text}</small>${job ? meter(job.total - job.left, job.total, 'mid') : ''}</div>
+  ${job ? `<small class="warn" style="white-space:nowrap">${Math.ceil(job.left)} days</small>` : lvl >= max ? '<small class="ok">built</small>' : btn(`${c.alloy} al ${c.credits} cr`, 'develop', y.id, { b: k, off: no, tip: `${c.days} days` })}</div>`;
+}
+
+export function planetLeft(s: State): string {
+  const y = s.systems[G.sys], mine = y.owner === s.player, lord = s.chars[y.lord], l = lord && me(s).lords[lord.id];
+  const next = y.plan ? nextStep(s, y, y.plan) : '';
+  let h = `<div class="row between">${btn('Back to the map', 'screen', 'map', { tip: 'Escape' })}</div><h2 class="wrap">${y.name}</h2><small>${richText(y)}. ${near(s, y.id).length} lanes meet here.</small>
+  <div class="kv wrap"><span>Held by</span><span>${y.owner ? realmDot(s.realms[y.owner]) : 'Nobody'}</span></div>`;
+  if (!mine) return `${h}<p class="soft wrap">You can look, but only its owner builds here.</p>`;
+  const have = used(y), room = sites(s, y);
+  h += `<div class="kv"${tip('Every stage of anything takes one place. Rich worlds have more room, your home the most. That is why you cannot have everything everywhere.')}><span>Room used</span><b>${have} of ${room}</b></div><div class="pips">${Array.from({ length: Math.max(have, room) }, (_, i) => `<i class="${i < have ? 'on' : ''}"></i>`).join('')}</div>
+  <h3>What is this world for?</h3>${PLANS.map(k => `<div class="check ${y.plan === k ? 'on' : ''}" data-act="plan" data-a="${y.id}" data-b="${y.plan === k ? '' : k}"${tip(PLAN[k].text)}><i></i><div class="grow">${PLAN[k].name}</div></div>`).join('')}
+  <small>${!y.plan ? 'Choose one and it builds itself up. Or build by hand below.' : !next ? 'Everything the plan asks for is built.' : l ? `${esc(lord.name)} follows this out of ${lord.fem ? 'her' : 'his'} own purse.` : `Next: ${next === 'fort' ? FORT[y.bastion + 1].name : BUILD[next].name}, once you have ${buildCost(y, next).alloy + RESERVE} alloy. Fortress worlds go first.`}</small>
+  <h3>Build now</h3>${BUILDS.map(k => buildRow(s, y, k)).join('')}`;
+  return h;
+}
+
+/** What each neighbour would pay to take this world with everything they have. */
+function forecast(s: State, y: Sys): string {
+  const who = y.owner === s.player ? neighbours(s, s.player).map(id => s.realms[id]).filter(r => !allied(s, r.id, s.player)) : [me(s)];
+  const list = who.map(r => ({ r, p: realmPower(s, r.id) })).sort((a, b) => b.p - a.p).slice(0, 4);
+  if (!list.length) return '';
+  return `<h3${tip('If their whole fleet came here and nobody helped. Losses are what the garrison alone would cost them.')}>${y.owner === s.player ? 'If they came with everything' : 'If you came with everything'}</h3>${list.map(({ r, p }) => `<div class="kv"><span>${realmDot(r)} <small class="dim">${n0(p)}</small></span>${siegeText(siegeForecast(y, p), y.owner === s.player)}</div>`).join('')}`;
+}
+
+export function planetRight(s: State): string {
+  const y = s.systems[G.sys], r = me(s), mine = y.owner === s.player, seat = r.seat === y.id, cap = garrCap(y), lord = s.chars[y.lord], l = lord && r.lords[lord.id];
+  const cut = mine ? shields(s, s.player, y.id) : [];
+  let h = `<h3>Defence</h3><div class="kv"><span>${fortName(y)}</span><b>${y.bastion}/${FORT_MAX}</b></div>
+  <div class="kv"${tip('Fights beside any fleet of yours here, and has to be ground down before the world can fall. Refills when nobody is attacking.')}><span>Garrison</span><b>${n0(y.garr)} of ${cap}</b></div>${cap ? meter(y.garr, cap, y.garr < cap * 0.35 ? 'low' : 'neutral') : ''}
+  <div class="kv"><span>Lanes</span>${gate(y) ? '<b class="ok">closed to enemies</b>' : `<b>open</b>`}</div>`;
+  if (y.siege > 0) h += `<div class="alert bad">Under siege${y.garr > 0 ? '. The garrison is holding.' : `. Falls in ${Math.max(1, siegeDays(s, y.id) - Math.floor(y.siege))} days.`}</div>`;
+  if (y.occ) h += `<div class="alert bad">Occupied by ${esc(s.realms[y.occ].name)}</div>`;
+  if (mine && !gate(y)) h += cut.length ? `<div class="alert info" style="cursor:default">Chokepoint: with a gate here, ${esc(s.realms[shield(s, s.player, y.id).foe]?.name ?? 'your neighbours')} would have to break it or go a long way round to reach ${cut.length} of your worlds. ${esc(cut.slice(0, 5).map(i => s.systems[i].name).join(', '))}${cut.length > 5 ? '...' : ''}</div>` : '<small>A gate here protects this world, but the way around it is short.</small>';
+  h += forecast(s, y);
+  if (!mine) {
+    const f = s.fleets.filter(q => q.realm === s.player && !q.levy).sort((a, b) => fleetPower(s, b) - fleetPower(s, a))[0];
+    return `${h}${f ? `<div class="kv"><span>${esc(f.name)} alone <small class="dim">${n0(fleetPower(s, f))}</small></span>${siegeText(siegeForecast(y, fleetPower(s, f)), false)}</div>` : ''}`;
+  }
+  h += '<h3>Who runs it</h3>';
+  if (seat) h += `<p class="soft">Your home. ${btn('Go aboard the station', 'screen', 'station', { cls: 'mini' })}</p>`;
+  else if (lord && l) {
+    const v = loyalty(s, r, lord.id), no = freeBlock(s, lord.id);
+    h += `<div class="item" data-act="who" data-a="${lord.id}">${charFace(s, lord, 44)}<div class="grow"><b>${esc(fullName(s, lord))}</b><small>${STYLE[y.plan || styleOf(lord)]}. Saved ${n0(l.purse ?? 0)} alloy.</small></div><b class="${tone(v)}">${signed(v)}</b></div>
+    <div class="row wrap">${btn('Install another house', 'grantTo', y.id)}${btn('Take it back', 'revoke', y.id, { cls: 'danger', tip: 'The lord will not forget, and the others will notice.' })}
+    ${btn('Make them a free house', 'freeHouse', lord.id, { off: no, tip: 'They leave your realm with all their worlds and rule as your client: they pay tribute and fight in your wars, and need none of your attention.' })}</div>`;
+  } else h += `<p class="soft">You run it yourself.</p><div class="row wrap">${btn('Install a house here', 'grantTo', y.id, { cls: 'primary', tip: 'No haulers needed, pays tax, raises guard ships and builds the world up with its own money. A lord has a mind of their own.' })}</div>`;
+  h += `<h3>Supply and trade</h3><div class="kv"><span>Yields</span><b>${yieldOf(s, y).toFixed(1)} ${GIVES[y.kind]}/day</b></div>`;
+  if (y.port) h += `<div class="kv"><span>Port dues</span><b>${portPay(s, y).toFixed(1)} credits/day</b></div>`;
+  if (!seat && !y.lord) h += `<div class="kv"${tip(`${jumps(s, r.seat, y.id)} jumps from home. A hauler carries ${LOAD} and needs ${JUMP * 2} days per jump there and back, half that near a port.`)}><span>Keeps busy</span><b>${haulsFor(s, r, y).toFixed(1)} haulers</b></div><div class="kv"><span>Waiting for haulers</span><b class="${y.pile > PILE_CAP - 5 ? 'bad' : ''}">${n0(y.pile)} of ${PILE_CAP}</b></div>`;
+  if (y.depot >= 0) h += `<div class="kv"${tip('Feeds your fleets up to two jumps away, also across the border. Haulers fill it on their own.')}><span>Naval base</span><b>${n0(y.depot)} of ${DEPOT_CAP}</b></div>${meter(y.depot, DEPOT_CAP)}<div class="row wrap">${btn(r.rally === y.id ? 'New wings gather here' : 'Gather new wings here', 'rally', y.id, { cls: r.rally === y.id ? 'on' : '', tip: 'Ordered wings join the fleet at this base instead of at home.' })}</div>`;
+  return h;
+}
+
+// ---- Installing a house -------------------------------------------------------------------------------
+
+let fresh: { key: string; list: Hopeful[] } = { key: '', list: [] };
+const person = (s: State, y: Sys, c: Char, note: string, act: string, b: string | number, off = '', why = '') =>
+  `<div class="item ${off ? 'off' : ''}" ${off ? '' : `data-act="${act}" data-a="${y.id}" data-b="${b}"`}${tip(why)}>${charFace(s, c, 44)}<div class="grow"><b>${esc(fullName(s, c))}, ${age(s, c)}</b><small>${note}</small></div><small style="text-align:right">${STYLE[styleOf(c)]}<br>${off ? `<span class="bad">${off}</span>` : `Command ${c.skills.command}, steward ${c.skills.steward}`}</small></div>`;
+function installDialog(s: State, y: Sys): string {
+  const r = me(s), boss = ruler(s, r), key = `${s.player}|${Math.floor(s.day / 60)}|${s.next}`;
+  if (fresh.key !== key) fresh = { key, list: hopefuls(s) };
+  const all = lordCandidates(s, r).filter(c => c.id !== y.lord), traits = (c: Char) => c.traits.join(', ');
+  const group = (name: string, why: string, rows: string[]) => (rows.length ? `<h3${tip(why)}>${name}</h3>${rows.join('')}` : '');
+  const answer = (o: Offer) => `${whyList(o.reasons)}<b class="${o.ok ? 'ok' : 'bad'}">${o.ok ? 'Would come' : o.block || 'Would refuse'}</b>`;
+  const abroad = invitees(s).map(c => ({ c, o: inviteOffer(s, c) })).sort((a, b) => Number(b.o.ok) - Number(a.o.ok)).slice(0, 6);
+  const cells = Object.values(s.chars).filter(c => !c.died && c.heldBy === s.player && c.realm !== s.player && !c.ward && adult(s, c) && !isLord(s, c)).map(c => ({ c, o: recruitOffer(s, c) }));
+  return `<h2>Install a house on ${y.name}</h2><p>They run it without your haulers, pay you tax, raise guard ships and build it up with their own money. A soldier builds walls, a steward builds works, a talker builds ports. Strong, unhappy lords break away.</p><div class="list tall">
+  ${group('Raise a new house', 'A family of no name yet. They owe you everything.', fresh.list.map(h => person(h.s, y, h.c, `${traits(h.c)} · ${NEW_HOUSE} credits`, 'raise', h.style, r.credits < NEW_HOUSE ? `Needs ${NEW_HOUSE} credits` : '')))}
+  ${group('Your family', 'A branch of your own house. Closest to you, and closest to your chair.', all.filter(c => c.dyn === r.dyn && !r.lords[c.id]).slice(0, 6).map(c => person(s, y, c, `${traits(c)} · thinks ${signed(opinion(s, c, boss))} of you`, 'grant', c.id)))}
+  ${group('Your officers and courtiers', '', all.filter(c => c.dyn !== r.dyn && !r.lords[c.id]).slice(0, 6).map(c => person(s, y, c, `${traits(c)} · thinks ${signed(opinion(s, c, boss))} of you`, 'grant', c.id)))}
+  ${group('Invite from other houses', 'Relatives of other rulers with no land of their own. Their family will like you for it, and remember where they are.', abroad.map(({ c, o }) => person(s, y, c, `${traits(c)} · ${realmDot(s.realms[c.realm])}`, 'invite', c.id, o.ok ? '' : 'would refuse', answer(o))))}
+  ${group('Your prisoners', 'They change sides and get land for it. Their old ruler will hate it.', cells.map(({ c, o }) => person(s, y, c, `${traits(c)} · ${realmDot(s.realms[c.realm])}`, 'turn', c.id, o.ok ? '' : 'would refuse', answer(o))))}
+  ${group('Lords you already have', 'More land makes them happier and stronger.', all.filter(c => r.lords[c.id]).slice(0, 6).map(c => person(s, y, c, `${s.systems.filter(q => q.lord === c.id).map(q => q.name).join(', ')} · loyalty ${signed(loyalty(s, r, c.id))}`, 'grant', c.id)))}</div>
+  <div class="row end wrap">${btn('Not now', 'close')}</div>`;
+}
+const settled = (id: number) => { const y = G.s.systems[id], c = G.s.chars[y.lord]; close(); if (c) toast(`${fullName(G.s, c)} now holds ${y.name}.`); };
+/** Your own free world, or nothing: the dialog can be open while things change. */
+const mineAt = (a: string) => { const y = G.s.systems[Number(a)]; return y && y.owner === G.s.player && !y.occ && me(G.s).seat !== y.id ? y : null; };
+Object.assign(acts, {
+  enter: (a: string) => { const y = G.s.systems[Number(a)]; if (!y) return; close(); G.sys = y.id; G.fleet = 0; G.screen = 'planet'; },
+  develop: (a: string, b: string) => { const no = develop(G.s, Number(a), b as Build), y = G.s.systems[Number(a)]; if (no) toast(no, 'no'); else toast(`${b === 'fort' ? FORT[y.bastion + 1].name : BUILD[b as Build].name} started at ${y.name}, ${y.job!.total} days.`); },
+  plan: (a: string, b: string) => { const y = mineAt(a) ?? (me(G.s).seat === Number(a) ? G.s.systems[Number(a)] : null); if (y) { y.plan = b as Plan; if (b) toast(`${y.name} will become a ${PLAN[b as Exclude<Plan, ''>].name.toLowerCase()}.`); } },
+  rally: (a: string) => { const r = me(G.s), id = Number(a); r.rally = r.rally === id ? -1 : id; toast(r.rally < 0 ? 'New wings gather at home again.' : `New wings gather at ${G.s.systems[id].name}.`); },
+  grantTo: (a: string) => { if (mineAt(a)) open(() => (mineAt(a) ? installDialog(G.s, G.s.systems[Number(a)]) : ''), 'wide'); },
+  grant: (a: string, b: string) => { const y = mineAt(a); if (y) { grant(G.s, me(G.s), y.id, Number(b)); settled(y.id); } },
+  raise: (a: string, b: string) => { const y = mineAt(a), h = fresh.list.find(x => x.style === b); if (!y || !h) return; const no = installNew(G.s, y.id, h.style, h.seed); if (no) toast(no, 'no'); else settled(y.id); },
+  invite: (a: string, b: string) => { const y = mineAt(a), c = G.s.chars[Number(b)]; if (y && c && inviteOffer(G.s, c).ok) { installInvited(G.s, y.id, c); G.s.goals.deal = true; settled(y.id); } },
+  turn: (a: string, b: string) => { const y = mineAt(a), c = G.s.chars[Number(b)]; if (y && c && recruitOffer(G.s, c).ok) { doRecruit(G.s, c); grant(G.s, me(G.s), y.id, c.id); settled(y.id); } },
+  freeHouse: (a: string) => {
+    const s = G.s, c = s.chars[Number(a)], lands = s.systems.filter(y => y.lord === c.id).map(y => y.name).join(', ');
+    open(() => `<h2>Make ${esc(c.name)} a free house?</h2><div class="faces wrap">${fig(s, c)}</div><p>${esc(lands)} leave your realm and become a house of their own, sworn to you. They pay tribute, join every war of yours and guard that side of the map with their own fleet. You no longer tax them or order their ships, and if ${esc(c.name)} or an heir comes to dislike you, they walk away.</p><p>You have ${clients(s, s.player).length} client house${clients(s, s.player).length === 1 ? '' : 's'} now.</p><div class="row end">${btn('Keep them as a lord', 'close')}${btn('Set them free', 'freeYes', c.id, { cls: 'primary' })}</div>`, 'small');
+  },
+  freeYes: (a: string) => {
+    const s = G.s, id = Number(a);
+    if (freeBlock(s, id)) return;
+    const n = setFree(s, id);
+    close();
+    if (n) { toast(`${n.name} is your client house now.`); if (G.screen === 'court') { G.who = me(s).ruler; } }
+  },
+});

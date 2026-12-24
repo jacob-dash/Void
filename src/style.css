@@ -40,7 +40,7 @@ button.mini { padding: 1px 9px; font-size: 12px; }
 
 /* ---- Strategy screen ---- */
 #game { position: fixed; inset: 0; }
-#map, #deck { position: absolute; inset: 0; width: 100%; height: 100%; }
+#map, #deck, #globe { position: absolute; inset: 0; width: 100%; height: 100%; }
 #top { position: absolute; left: 0; right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); white-space: nowrap; }
 #top .me { display: flex; align-items: center; gap: 8px; cursor: pointer; line-height: 1.2; }
 #top .me b { display: block; }
@@ -59,6 +59,9 @@ aside:empty { display: none; }
 .item.on { background: var(--accent-soft); border-color: var(--accent); }
 .item .grow { flex: 1; min-width: 0; line-height: 1.25; }
 .item b, .item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item.off { opacity: .5; cursor: default; }
+.list.tall { max-height: min(56vh, 560px); }
+.pips { display: flex; gap: 3px; margin: 3px 0 4px; } .pips i { flex: 1; height: 6px; border-radius: 2px; background: #14130f; border: 1px solid var(--line); } .pips i.on { background: var(--accent); border-color: var(--accent); }
 .goal { display: flex; gap: 8px; padding: 4px 0; color: var(--text-2); }
 .goal i { flex: none; width: 13px; height: 13px; margin-top: 3px; border: 1.5px solid var(--line-2); border-radius: 50%; }
 .goal.done { color: var(--muted); text-decoration: line-through; } .goal.done i { background: var(--ok); border-color: var(--ok); }

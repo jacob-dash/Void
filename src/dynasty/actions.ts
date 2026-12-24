@@ -3,9 +3,11 @@
 
 import {
   YEAR, allied, clamp, enemiesOf, fullName, has, held, hostile, isLord, isRuler, log, me, near, realmPower, ruler,
-  POSTS, seatOf, seated, type Char, type Fleet, type Post, type Realm, type State,
+  POSTS, seatOf, seated, type Build, type Char, type Fleet, type Post, type Realm, type State,
 } from './core.ts';
-import { BASTION, DEPOT, HAULER, WORKS } from './economy.ts';
+import { HAULER } from './economy.ts';
+import { BUILD, startBuild } from './worlds.ts';
+import { unbind } from './houses.ts';
 import { bestCommander, makeFleet } from './gen.ts';
 import { kin, kill, makeChar, marry, newMinorDyn, opinion, remember, single, sum, type Reason } from './people.ts';
 import { MODS, berths, canPlace } from './station.ts';
@@ -39,6 +41,7 @@ export function swearPact(s: State, r: Realm): void {
   log(s, 'world', `You and ${r.name} swear a pact: attack one, fight both.`, true);
 }
 export function breakPact(s: State, r: Realm): void {
+  if (r.liege === s.player) unbind(s, r);
   s.pacts = s.pacts.filter(p => !(p.includes(r.id) && p.includes(s.player)));
   remember(s, ruler(s, r), ruler(s, me(s)), -20, 'Walked away from our pact', 10);
   log(s, 'world', `You end your pact with ${r.name}.`, true);
@@ -200,27 +203,11 @@ const pay = (r: Realm, c: { alloy: number; credits: number }) => { r.alloy -= c.
 export const lacks = (r: Realm, c: { alloy: number; credits: number }) =>
   (r.alloy < c.alloy ? `Needs ${c.alloy} alloy` : r.credits < c.credits ? `Needs ${c.credits} credits` : '');
 
-export const worksCost = (lvl: number) => ({ alloy: WORKS.alloy * (lvl + 1) * 0.6 + 14, credits: WORKS.credits * (lvl + 1) * 0.6 + 12 });
-export function buyWorks(s: State, id: number): string {
-  const y = s.systems[id], r = me(s), c = worksCost(y.works);
-  c.alloy = Math.round(c.alloy); c.credits = Math.round(c.credits);
-  const no = y.works >= WORKS.max ? 'Fully built' : lacks(r, c);
-  if (no) return no;
-  pay(r, c); y.works++;
-  if (y.lord) remember(s, s.chars[y.lord], ruler(s, r), 10, `Built up ${y.name}`, 6);
-  return '';
-}
-export function buyDepot(s: State, id: number): string {
-  const y = s.systems[id], no = y.depot >= 0 ? 'Already built' : lacks(me(s), DEPOT);
-  if (no) return no;
-  pay(me(s), DEPOT); y.depot = 0;
-  return '';
-}
-export function buyBastion(s: State, id: number): string {
-  const y = s.systems[id], no = y.bastion >= BASTION.max ? 'Fully built' : lacks(me(s), BASTION);
-  if (no) return no;
-  pay(me(s), BASTION); y.bastion++;
-  return '';
+/** Start building on one of your worlds. A lord whose world you pay for remembers it. */
+export function develop(s: State, id: number, k: Build): string {
+  const y = s.systems[id], no = startBuild(s, me(s), y, k);
+  if (!no && y.lord) remember(s, s.chars[y.lord], ruler(s, me(s)), 10, `Paid for the ${BUILD[k].name.toLowerCase()} at ${y.name}`, 6);
+  return no;
 }
 export function haulerBlock(s: State): string {
   const r = me(s);

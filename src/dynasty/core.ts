@@ -67,7 +67,13 @@ export const POSTS: Record<Post, { name: string; skill: Skill; text: string }> =
   spy: { name: 'Spymaster', skill: 'guile', text: 'Plots against you grow 5% slower per point of Guile.' },
 };
 
+/** What can be built on a world, and what a world can be for. */
+export type Build = 'fort' | 'works' | 'base' | 'port';
+export type Plan = '' | 'fortress' | 'industry' | 'hub';
+
 export interface Lord {
+  /** What they have put aside to build with. */
+  purse?: number;
   /** Combat strength of their household guard, in fleet points. */
   guard: number;
   /** 0 light, 1 fair, 2 heavy. */
@@ -85,8 +91,17 @@ export interface Sys {
   y: number;
   kind: Good;
   rich: number;
+  /** Part of the galaxy it lies in; few lanes lead from one to the next. Missing in old saves. */
+  region?: number;
   works: number;
+  /** Fortress level 0-6, see FORT in worlds.ts. */
   bastion: number;
+  /** Garrison strength standing here now. */
+  garr: number;
+  port: number;
+  job: { kind: Build; left: number; total: number } | null;
+  /** What the owner wants this world to become; it builds itself up when there is alloy. */
+  plan: Plan;
   /** Supply stored here; -1 means there is no depot. */
   depot: number;
   owner: number;
@@ -126,6 +141,12 @@ export interface Realm {
   /** Realm we pay tribute to and until which day. */
   tributeTo: number;
   tributeUntil: number;
+  /** Realm this one is sworn to as a client house (0 = its own master). */
+  liege: number;
+  /** World with a naval base where new wings gather (-1 = at home). */
+  rally: number;
+  /** Buy haulers without being asked. */
+  autoHaul: boolean;
   /** Realm this one broke away from. */
   from: number;
   lastWar: number;
@@ -165,6 +186,10 @@ export interface Fleet {
   worn: number;
   /** Reaver raiders give up on this day (0 = never). */
   until: number;
+  /** The system it came from, the only way out from in front of a wall (-1 = none). */
+  came: number;
+  /** A garrison called out for one battle. */
+  fort: boolean;
 }
 
 export interface Convoy {

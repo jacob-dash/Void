@@ -5,7 +5,7 @@ import { sum, type Reason } from '../dynasty/people.ts';
 import type { Offer } from '../dynasty/actions.ts';
 import { charFace } from './portrait.ts';
 
-export type Screen = 'map' | 'station' | 'court' | 'world' | 'log';
+export type Screen = 'map' | 'planet' | 'station' | 'court' | 'world' | 'log';
 export interface Modal { html: () => string; cls?: string; /** Escape and outside clicks close it. */ free?: boolean }
 export const G = {
   s: null as unknown as State,

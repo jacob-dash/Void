@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "walls": "node --experimental-strip-types --no-warnings scripts/walls.ts",
     "dev": "vite",
     "start": "vite --open",
     "build": "tsc --noEmit && vite build",

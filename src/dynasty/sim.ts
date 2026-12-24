@@ -7,6 +7,7 @@ import { POST_IDS } from './actions.ts';
 import { courtTick, lifeTick } from './people.ts';
 import { commandTick, installHooks, politicsTick } from './politics.ts';
 import { stationTick } from './station.ts';
+import { worldTick } from './worlds.ts';
 import { battleTick, siegeTick, warScoreTick } from './war.ts';
 
 installHooks();
@@ -21,6 +22,7 @@ export function tick(s: State): void {
   battleTick(s);
   if (s.battle) return;
   siegeTick(s);
+  worldTick(s);
   economyTick(s);
   stationTick(s);
   warScoreTick(s);
@@ -37,10 +39,10 @@ export function tick(s: State): void {
 export const GOALS: { id: string; text: string; done: (s: State) => boolean }[] = [
   { id: 'build', text: 'Station: build a room. Quarters bring in more people.', done: s => s.station.mods.length > 9 },
   { id: 'nest', text: 'Galaxy: send the Home Fleet to clear the Reavers next door, and stay six days to claim the system.', done: s => held(s, s.player).length > 6 },
-  { id: 'hauler', text: 'Station: buy a hauler so the new system pays.', done: s => me(s).haulers >= 6 },
+  { id: 'wall', text: 'Galaxy: right click a border world and make it a fortress world. Marked crossings are the best places.', done: s => s.systems.some(y => y.owner === s.player && (y.plan === 'fortress' || (y.id !== me(s).seat && y.bastion >= 2))) },
   { id: 'lord', text: 'Court: put someone in each of the four council seats.', done: s => POST_IDS.every(p => seated(s, me(s), p)) },
   { id: 'person', text: 'Diplomacy: open a neighbour, read what they want, and make one deal.', done: s => s.pacts.some(p => p.includes(s.player)) || !!s.goals.deal },
-  { id: 'depot', text: 'Galaxy: put a depot on the border you expect trouble from.', done: s => s.systems.some(y => y.owner === s.player && y.depot >= 0) },
+  { id: 'house', text: 'Galaxy: install a house on one of your worlds.', done: s => Object.keys(me(s).lords).length > 0 },
   { id: 'guard', text: 'Galaxy: leave a second fleet on guard at another border.', done: s => new Set(s.fleets.filter(f => f.realm === s.player && f.post >= 0).map(f => f.post)).size > 1 },
 ];
 export function goalTick(s: State): void { for (const g of GOALS) if (!s.goals[g.id] && g.done(s)) s.goals[g.id] = true; }

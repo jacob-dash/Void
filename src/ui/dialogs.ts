@@ -6,6 +6,7 @@ import {
 import { claims, warBlock } from '../dynasty/actions.ts';
 import { choose, viewEvent } from '../dynasty/events.ts';
 import { opinion, sum } from '../dynasty/people.ts';
+import { pretenders } from '../dynasty/houses.ts';
 import { declare, pickTerms, warGoal } from '../dynasty/politics.ts';
 import { canKneel, crossfire, favour, goalText, makePeace, noTerms, peaceReasons, sideOf, sideShips, termCost, wardFrom, withdraw, type Report, type Terms } from '../dynasty/war.ts';
 import { sidePower } from '../battle/setup.ts';
@@ -56,10 +57,21 @@ acts.warYes = a => { const r = G.s.realms[Number(a)]; if (goal && declare(G.s, G
 // ---- Peace ------------------------------------------------------------------------------------
 
 let terms: Terms = noTerms();
+/** Choosing who takes the beaten ruler's chair. */
+let crown = false;
+function crownList(a: string): string {
+  const s = G.s, w = s.wars.find(x => x.id === Number(a));
+  if (!w) return '';
+  const foe = s.realms[foeOf(s, w)], boss = ruler(s, me(s));
+  return `<h2>Who takes the chair of ${esc(foe.name)}?</h2><p>${esc(ruler(s, foe).name)} is led away to your cells. Whoever you choose rules in their place as your client: tribute, and ships in every war of yours. Their lords will not like a stranger, and a client who stops liking you walks away. One of their own blood sits more safely.</p><div class="list">${pretenders(s, foe).map(c => `<div class="item ${terms.install === c.id ? 'on' : ''}" data-act="crownPick" data-a="${c.id}">${charFace(s, c, 46)}<div class="grow"><b>${esc(fullName(s, c))}</b><small>${c.dyn === foe.dyn ? 'their own blood' : c.dyn === me(s).dyn ? 'your family' : 'your court'} · ${c.traits.join(', ')}</small></div><small>Charm ${c.skills.charm}, thinks ${signed(opinion(s, c, boss))} of you</small></div>`).join('') || '<small>Nobody fit is free. Someone of age without lands, from your court or from theirs if they like you.</small>'}</div><div class="row end">${btn('Back', 'crownPick', 0)}</div>`;
+}
+acts.crown = () => { if (terms.install) terms.install = 0; else crown = true; };
+acts.crownPick = a => { terms.install = Number(a); if (terms.install) terms.kneel = false; crown = false; };
 const foeOf = (s: State, w: War) => (sideOf(w, s.player) === 1 ? w.def[0] : w.att[0]);
 acts.peace = a => {
-  terms = noTerms();
+  terms = noTerms(); crown = false;
   open(() => {
+    if (crown) return crownList(a);
     const s = G.s, w = s.wars.find(x => x.id === Number(a));
     if (!w) return '';
     const foe = s.realms[foeOf(s, w)], lead = (sideOf(w, s.player) === 1 ? w.att : w.def)[0], b = ruler(s, foe), v = favour(w, s.player);
@@ -73,6 +85,7 @@ acts.peace = a => {
     return `<div class="head">${charFace(s, b, 76)}<div class="grow"><h2>Peace with ${esc(foe.name)}</h2><small>${esc(fullName(s, b))}. This war is ${esc(goalText(s, w))} and stands at <b class="${tone(v)}">${signed(v)}</b>.</small></div></div>
     <div class="versus"><div><h3>You ask for</h3><div class="list">${terms.kneel ? '' : lands.map(y => row(terms.systems.includes(y.id), 'askSys', y.id, `${y.name} <small>${y.kind}${y.occ ? ', occupied' : ''}</small>`, cost({ systems: [y.id] }))).join('')}
       ${row(terms.gold, 'askFor', 'gold', 'Reparations', 10)}${row(terms.tribute, 'askFor', 'tribute', 'Tribute for five years', 12)}${row(terms.ward, 'askFor', 'ward', ward ? `${esc(ward.name)} as a ward` : 'A ward', 14, ward ? '' : 'nobody to send')}
+      ${row(!!terms.install, 'crown', '', terms.install ? `${esc(fullName(s, s.chars[terms.install]))} takes their chair` : 'Put your own candidate in their chair', 36, w.goal.kind === 'league' ? 'not in a League war' : '')}
       ${row(terms.kneel, 'askFor', 'kneel', 'Kneel to you', 45, canKneel(s, s.player, foe.id) ? '' : 'still too strong')}</div><small>A ward is a hostage. While you hold one, they will not attack you.</small></div>
     <div><h3>Will ${esc(b.name)} sign?</h3>${whyList(why)}<div class="kv" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><b>${ok ? 'Yes' : 'No'}</b><b class="${tone(t)}">${signed(t)}</b></div>${ok && v > 30 && termCost(s, w, terms) < v * 0.4 ? '<small class="ok">Asking for so little will be remembered as mercy.</small>' : ''}</div></div>
     ${theirs ? `<div class="alert bad wrap" data-act="yield" data-a="${w.id}">They would stop now for: ${esc(wants)}. Click to accept.</div>` : ''}

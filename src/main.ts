@@ -19,9 +19,12 @@ import './ui/people.ts';
 import { worldPage } from './ui/world.ts';
 import { hoverTip, mapLeft, mapRight, placeAt, placing, stationLeft, stationRight, topBar } from './ui/panels.ts';
 import { StationView } from './ui/stationview.ts';
+import { planetLeft, planetRight } from './ui/planet.ts';
+import { WorldView } from './ui/worldview.ts';
+import { BUILD, FORT, FORT_MAX, levelOf } from './dynasty/worlds.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const map = new GalaxyView($<HTMLCanvasElement>('map')), deck = new StationView($<HTMLCanvasElement>('deck'));
+const map = new GalaxyView($<HTMLCanvasElement>('map')), deck = new StationView($<HTMLCanvasElement>('deck')), globe = new WorldView($<HTMLCanvasElement>('globe'));
 let battle: Battle | null = null;
 let frac = 0, dirty = true, lastDraw = 0, lastSave = 0, pressed = false, lastTime = performance.now();
 const SAVE = 'voidline-dynasties';
@@ -67,12 +70,12 @@ acts.new = () => {
   G.fleet = s.fleets.find(f => f.realm === s.player)!.id;
   open(() => `<h2>${s.systems[r.seat].name} is yours</h2><div class="faces wrap">${fig(s, ruler(s, r), 'you', 92)}${foe ? fig(s, ruler(s, foe), foe.name, 92) : ''}${pal ? fig(s, ruler(s, pal), pal.name, 92) : ''}</div>
     <p>Your father is dead, and the chair, the station and six systems pass to you. Two are held by lords who served him and cannot stand each other. ${foe ? `${esc(ruler(s, foe).name)} of ${esc(foe.name)} lost family to him and has not forgiven it. ` : ''}${pal ? `${esc(ruler(s, pal).name)} of ${esc(pal.name)} remembers him kindly and is looking for good marriages.` : ''}</p>
-    <p>${nest ? `Reavers sit next door at ${nest.name}. The Home Fleet is selected: right click ${nest.name} to send it, then press Space.` : ''} A second fleet, the Border Watch, already guards your most dangerous border. The clock stops by itself whenever a decision is yours.</p>
+    <p>${nest ? `Reavers sit next door at ${nest.name}. The Home Fleet is selected: right click ${nest.name} to send it, then press Space.` : ''} With no fleet selected, right click opens a world so you can build it up. Dashed squares mark crossings where a fortress would shut the enemy out.</p><p>A second fleet, the Border Watch, already guards your most dangerous border. The clock stops by itself whenever a decision is yours.</p>
     <div class="row end">${btn('Take the chair', 'close', '', { cls: 'primary' })}</div>`);
   save();
 };
 acts.close = () => close();
-acts.menu = () => open(() => `<h2>Menu</h2><p>The game saves itself in this browser. Space pauses, 1 to 5 switch screens, M shows the whole galaxy, H goes home, G puts a fleet on guard, + and - change speed, Escape closes things.</p>
+acts.menu = () => open(() => `<h2>Menu</h2><p>The game saves itself in this browser. Space pauses, 1 to 5 switch screens, M shows the whole galaxy, H goes home, right click or Enter opens a world, G puts a fleet on guard, + and - change speed, Escape closes things.</p>
   <button class="opt" data-act="export"><b>Export save</b><small>A file you can keep or move</small></button><button class="opt" data-act="import"><b>Load a file</b></button>
   <button class="opt" data-act="title"><b>Back to the title</b></button><div class="row end wrap">${btn('Close', 'close', '', { cls: 'primary' })}</div>`, 'small');
 acts.title = () => { save(); G.playing = false; $('game').classList.add('hidden'); title(); };
@@ -132,15 +135,17 @@ function render(): void {
   put('modal', m);
   $('modal').classList.toggle('hidden', !m || !!battle?.active);
   if (!G.playing) return;
+  if (G.screen === 'planet' && !s.systems[G.sys]) G.screen = 'map';
   const wide = G.screen === 'court' || G.screen === 'world' || G.screen === 'log';
   $('map').classList.toggle('hidden', G.screen !== 'map');
+  $('globe').classList.toggle('hidden', G.screen !== 'planet');
   $('deck').classList.toggle('hidden', G.screen !== 'station');
   $('page').classList.toggle('hidden', !wide);
   // Canvases have no size while hidden, so measure again when the screen changes.
-  if (was !== G.screen) { was = G.screen; map.resize(); deck.resize(); }
+  if (was !== G.screen) { was = G.screen; map.resize(); deck.resize(); globe.resize(); }
   put('top', topBar(s));
-  put('left', G.screen === 'map' ? mapLeft(s) : G.screen === 'station' ? stationLeft(s) : '');
-  put('right', G.screen === 'map' ? mapRight(s) : G.screen === 'station' ? stationRight(s) : '');
+  put('left', G.screen === 'map' ? mapLeft(s) : G.screen === 'planet' ? planetLeft(s) : G.screen === 'station' ? stationLeft(s) : '');
+  put('right', G.screen === 'map' ? mapRight(s) : G.screen === 'planet' ? planetRight(s) : G.screen === 'station' ? stationRight(s) : '');
   put('page', G.screen === 'court' ? courtPage(s) : G.screen === 'world' ? worldPage(s) : G.screen === 'log' ? logPage(s) : '');
 }
 
@@ -176,6 +181,7 @@ function frame(now: number): void {
   if (G.playing) {
     if (G.look >= 0 && G.screen === 'map') { map.center(s, G.look); map.zoom = Math.max(map.zoom, 0.75); G.look = -1; }
     if (G.screen === 'map') map.draw(s, { sys: G.sys, fleet: G.fleet }, frac, now);
+    else if (G.screen === 'planet') { if (s.systems[G.sys]) globe.draw(s, G.sys, now); }
     else if (G.screen === 'station') { deck.placing = placing.kind; deck.sel = G.mod; deck.draw(s, now, run); }
   }
 }
@@ -217,10 +223,11 @@ addEventListener('keydown', e => {
   else if (k >= '1' && k <= '5') acts.screen(['map', 'station', 'court', 'world', 'log'][Number(k) - 1], '');
   else if (k === 'h') { acts.screen('map', ''); map.home(G.s); }
   else if (k === 'm') { acts.screen('map', ''); if (map.zoom > 0.6) map.fit(G.s); else map.home(G.s); }
+  else if (k === 'Enter' && G.screen === 'map' && G.sys >= 0) acts.enter(String(G.sys), '');
   else if (k === 'g') acts.guard(String(G.fleet), '');
   else if (k === '+' || k === '=') G.speed = G.last = SP[Math.min(2, SP.indexOf(G.speed) + 1)];
   else if (k === '-') G.speed = SP[SP.indexOf(G.speed) - 1] ?? 0;
-  else if (k === 'Escape') { if (G.modal?.free) close(); else if (placing.kind) { placing.kind = ''; G.mod = 0; } else { G.sys = -1; G.fleet = 0; G.mod = 0; G.res = 0; } }
+  else if (k === 'Escape') { if (G.modal?.free) close(); else if (G.screen === 'planet') G.screen = 'map'; else if (placing.kind) { placing.kind = ''; G.mod = 0; } else { G.sys = -1; G.fleet = 0; G.mod = 0; G.res = 0; } }
   else return;
   showTip('', 0, 0);
   dirty = true;
@@ -241,7 +248,7 @@ mc.addEventListener('pointerup', e => {
   if (e.button === 2) order(e.offsetX, e.offsetY);
   drag = false;
 });
-mc.addEventListener('dblclick', e => { if (map.pick(G.s, e.offsetX, e.offsetY).sys === me(G.s).seat) { G.screen = 'station'; dirty = true; } });
+mc.addEventListener('dblclick', e => { const y = map.pick(G.s, e.offsetX, e.offsetY).sys; if (y >= 0) { acts.enter(String(y), ''); dirty = true; } });
 mc.addEventListener('wheel', e => { e.preventDefault(); map.zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0013)); }, { passive: false });
 mc.addEventListener('pointerleave', () => { map.hover = { sys: -1, fleet: 0 }; showTip('', 0, 0); });
 function order(x: number, y: number): void {
@@ -250,7 +257,7 @@ function order(x: number, y: number): void {
   const o = s.fleets.find(q => q.id === map.pick(s, x, y).fleet);
   if (o) to = o.sys;
   if (to < 0) return;
-  if (!f) { toast('Select one of your fleets first.', 'no'); return; }
+  if (!f) { acts.enter(String(to), ''); dirty = true; return; }
   if (f.rout) { toast(`${f.name} is falling back and takes no orders yet.`, 'no'); return; }
   f.auto = false; f.post = -1;
   if (orderFleet(s, f, to)) { if (G.speed === 0 && f.path.length) toast(`${f.name} will leave for ${s.systems[to].name}. Press Space to let time run.`); } else toast('There is no way there.', 'no');
@@ -270,11 +277,26 @@ dc.addEventListener('pointerup', e => {
   G.res = deck.personAt(e.offsetX, e.offsetY);
   G.mod = G.res ? 0 : deck.modAt(G.s, e.offsetX, e.offsetY)?.id ?? 0;
 });
-for (const c of [mc, dc]) c.addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('resize', () => { if (battle?.active) battle.resize(); map.resize(); deck.resize(); });
+const gc = $<HTMLCanvasElement>('globe');
+gc.addEventListener('pointermove', e => {
+  const h = globe.hover = globe.pick(e.offsetX, e.offsetY), y = G.s.systems[G.sys];
+  gc.style.cursor = h ? 'pointer' : 'default';
+  showTip(!h || !y ? '' : h.kind === 'lane' ? `Go to ${G.s.systems[h.id].name}` : h.kind === 'fort' && y.bastion < FORT_MAX ? `<b>${FORT[y.bastion + 1].name}</b><br>${FORT[y.bastion + 1].text}` : `<b>${BUILD[h.kind].name}</b><br>${BUILD[h.kind].text}`, e.clientX, e.clientY);
+});
+gc.addEventListener('pointerleave', () => { globe.hover = null; showTip('', 0, 0); });
+gc.addEventListener('pointerup', e => {
+  if (e.button === 2) { G.screen = 'map'; showTip('', 0, 0); dirty = true; return; }
+  const h = globe.pick(e.offsetX, e.offsetY), y = G.s.systems[G.sys];
+  if (!h || !y) return;
+  if (h.kind === 'lane') G.sys = h.id;
+  else if (levelOf(y, h.kind) < BUILD[h.kind].max) acts.develop(String(y.id), h.kind);
+  dirty = true;
+});
+for (const c of [mc, dc, gc]) c.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('resize', () => { if (battle?.active) battle.resize(); map.resize(); deck.resize(); globe.resize(); });
 addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 addEventListener('pagehide', save);
 
-if (import.meta.env.DEV) Object.assign(window, { G, acts, map, deck, begin, newState, day, battle: () => battle });
+if (import.meta.env.DEV) Object.assign(window, { G, acts, map, deck, globe, begin, newState, day, battle: () => battle });
 title();
 requestAnimationFrame(frame);

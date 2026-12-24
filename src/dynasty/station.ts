@@ -32,7 +32,7 @@ export const doneMods = (s: State, kind: string) => s.station.mods.filter(m => m
 export const ready = (s: State, m: Module) => m.done <= s.day;
 export const aboard = (s: State) => s.station.people.filter(p => !p.fleet);
 export const beds = (s: State) => doneMods(s, 'quarters') * 6;
-export const berths = (s: State) => 2 + doneMods(s, 'dock') * 4;
+export const berths = (s: State) => 2 + doneMods(s, 'dock') * 4 + 3 * s.systems.filter(y => y.port && y.owner === s.player && !y.occ).length;
 
 export function touching(a: Module, b: Module): boolean {
   const da = MODS[a.kind], db = MODS[b.kind];

@@ -41,7 +41,7 @@ export function buildWings(doctrine: string, pts: number): number[] {
 export function makeFleet(s: State, realm: number, sys: number, wings: number[], o: Partial<Fleet> = {}): Fleet {
   const f: Fleet = {
     id: s.next++, realm, name: '', cmd: 0, sys, path: [], t: 0,
-    ships: wings.map((n, c) => n * WING_SIZE[c]), wings: wings.slice(), supply: 0, rout: false, levy: 0, auto: false, post: -1, worn: 0, until: 0, ...o,
+    ships: wings.map((n, c) => n * WING_SIZE[c]), wings: wings.slice(), supply: 0, rout: false, levy: 0, auto: false, post: -1, worn: 0, until: 0, came: -1, fort: false, ...o,
   };
   if (!f.name) {
     const used = new Set(s.fleets.filter(x => x.realm === realm).map(x => x.name));
@@ -56,7 +56,7 @@ export function makeRealm(s: State, dyn: Dyn, o: Partial<Realm> = {}): Realm {
   const r: Realm = {
     id: s.next++, dyn: dyn.id, name: `House ${dyn.name}`, color: dyn.color || '#9aa2ad', ruler: 0, heir: 0, seat: -1,
     food: 60, ore: 40, fuel: 60, alloy: 60, credits: 160, haulers: 4, renown: 20, weary: 0, lords: {}, queue: [],
-    doctrine: pick(s, Object.keys(DOCTRINE)), alive: true, reaver: false, tributeTo: 0, tributeUntil: 0, from: 0,
+    doctrine: pick(s, Object.keys(DOCTRINE)), alive: true, reaver: false, tributeTo: 0, tributeUntil: 0, from: 0, liege: 0, rally: -1, autoHaul: true,
     lastWar: -9999, born: s.day, reign: s.day, council: { marshal: 0, steward: 0, envoy: 0, spy: 0 }, peak: 0, ...o,
   };
   s.realms[r.id] = r;
@@ -101,7 +101,7 @@ function addSystems(s: State, n: number, cx: number, cy: number, radius: number,
     const name = pool.length ? pool.splice(Math.floor(rnd(s) * pool.length), 1)[0] : `New ${pick(s, NAMES)} ${s.systems.length}`;
     const sys: Sys = {
       id: s.systems.length, name, x, y, kind: kinds.splice(Math.floor(rnd(s) * kinds.length), 1)[0],
-      rich: chance(s, 0.25) ? 3 : chance(s, 0.6) ? 2 : 1, works: 0, bastion: 0, depot: -1,
+      rich: chance(s, 0.25) ? 3 : chance(s, 0.6) ? 2 : 1, works: 0, bastion: 0, garr: 0, port: 0, job: null, plan: '', depot: -1,
       owner: 0, lord: 0, occ: 0, siege: 0, pile: 0, sector,
     };
     s.systems.push(sys); out.push(sys);
@@ -113,7 +113,10 @@ function cross(a: Sys, b: Sys, c: Sys, d: Sys): boolean {
   const o = (p: Sys, q: Sys, r: Sys) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
   return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
 }
-/** Spanning tree plus short extra lanes that do not cross. */
+/**
+ * Spanning tree plus short extra lanes that do not cross. Systems fall into regions of about
+ * eight, and few lanes run between two regions: those crossings are the chokepoints worth a wall.
+ */
 function linkUp(s: State, list: Sys[]): void {
   const pairs: [number, Sys, Sys][] = [];
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
@@ -124,17 +127,25 @@ function linkUp(s: State, list: Sys[]): void {
   const find = (x: number): number => (root.get(x) === x ? x : find(root.get(x)!));
   const deg = new Map(list.map(y => [y.id, 0]));
   const add = (a: Sys, b: Sys) => { s.lanes.push([a.id, b.id]); deg.set(a.id, deg.get(a.id)! + 1); deg.set(b.id, deg.get(b.id)! + 1); };
-  const extra: typeof pairs = [];
+  const extra: typeof pairs = [], hearts: Sys[] = [list[0]];
+  const away = (y: Sys) => Math.min(...hearts.map(h => Math.hypot(h.x - y.x, h.y - y.y)));
+  while (hearts.length < Math.max(1, Math.round(list.length / 8))) hearts.push(list.slice().sort((a, b) => away(b) - away(a))[0]);
+  const region = new Map(list.map(y => [y.id, hearts.reduce((b, h, i) => (Math.hypot(h.x - y.x, h.y - y.y) < Math.hypot(hearts[b].x - y.x, hearts[b].y - y.y) ? i : b), 0)]));
+  const first = Math.max(0, ...s.systems.map(y => (y.region ?? -1) + 1));
+  for (const y of list) y.region = first + region.get(y.id)!;
+  const bridges = new Map<string, number>(), pair = (a: Sys, b: Sys) => [region.get(a.id)!, region.get(b.id)!].sort((x, y) => x - y).join();
   for (const p of pairs) {
     const [, a, b] = p;
-    if (find(a.id) !== find(b.id)) { root.set(find(a.id), find(b.id)); add(a, b); } else extra.push(p);
+    if (find(a.id) !== find(b.id)) { root.set(find(a.id), find(b.id)); add(a, b); if (region.get(a.id) !== region.get(b.id)) bridges.set(pair(a, b), (bridges.get(pair(a, b)) ?? 0) + 1); } else extra.push(p);
   }
   for (const [d, a, b] of extra) {
-    if (d > 260 || deg.get(a.id)! >= 4 || deg.get(b.id)! >= 4) continue;
+    const far = region.get(a.id) !== region.get(b.id);
+    if (d > 260 || deg.get(a.id)! >= 4 || deg.get(b.id)! >= 4 || (far && bridges.get(pair(a, b)))) continue;
     if (s.lanes.some(([p, q]) => {
       const c = s.systems[p], e = s.systems[q];
       return c !== a && c !== b && e !== a && e !== b && cross(a, b, c, e);
     })) continue;
+    if (far) { bridges.set(pair(a, b), 1); if (chance(s, 0.4)) continue; }
     add(a, b);
   }
 }
@@ -142,10 +153,12 @@ function linkUp(s: State, list: Sys[]): void {
 /** Claim a seat and up to `extra` empty systems around it. */
 function settle(s: State, r: Realm, seat: Sys, extra: number, sector: number): void {
   r.seat = seat.id;
-  seat.owner = r.id; seat.rich = Math.max(2, seat.rich); seat.works = 1; seat.bastion = 1;
+  seat.owner = r.id; seat.rich = Math.max(2, seat.rich); seat.works = 1; seat.bastion = 1; seat.garr = 200;
   const edge = near(s, seat.id).slice();
   while (extra > 0 && edge.length) {
-    const y = s.systems[edge.shift()!];
+    // Fill the home region first, so borders fall on the crossings between regions.
+    const i = Math.max(0, edge.findIndex(id => s.systems[id].region === seat.region && !s.systems[id].owner));
+    const y = s.systems[edge.splice(i, 1)[0]];
     if (y.owner !== 0 || y.sector !== sector) continue;
     y.owner = r.id; y.works = 1; extra--;
     edge.push(...near(s, y.id));
@@ -164,7 +177,7 @@ export interface NewGame { seed: number; house?: string; color?: string; autopil
 export function newState(o: NewGame): State {
   const z = SIZES[o.size ?? 'large'];
   const s: State = {
-    v: 2, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
+    v: 3, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
     fleets: [], convoys: [], wars: [], pacts: [], league: null, station: { mods: [], people: [], nextArrival: 0, rates: {}, strike: 0 },
     events: [], log: [], battle: null, sectors: 1, houses: z.houses, lastStory: 0, told: {}, autopilot: !!o.autopilot, goals: {},
   };
