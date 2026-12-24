@@ -72,8 +72,9 @@ export const POSTS: Record<Post, { name: string; skill: Skill; text: string }> =
 };
 
 /** What can be built on a world, and what a world can be for. */
-export type Build = 'works' | 'city' | 'fort' | 'base' | 'port' | 'foundry' | 'farm' | 'exchange' | 'store' | 'yard' | 'barracks' | 'academy' | 'court';
-export type Plan = '' | 'fortress' | 'industry' | 'hub';
+export type Build = 'works' | 'city' | 'hull' | 'fort' | 'base' | 'port' | 'foundry' | 'farm' | 'exchange' | 'store' | 'yard' | 'barracks' | 'academy' | 'court' | 'commons' | 'clinic' | 'watch';
+export type Plan = '' | 'fortress' | 'industry' | 'hub' | 'home';
+export type Ware = 'food' | 'ore' | 'fuel' | 'alloy';
 
 export interface Lord {
   /** What they have put aside to build with. */
@@ -107,8 +108,17 @@ export interface Sys {
   job: { kind: Build; left: number; total: number; paid?: { alloy: number; credits: number } } | null;
   /** What the player lined up after that. Each is paid for when it starts; `at` keeps the order across worlds. */
   queue?: { kind: Build; at: number }[];
-  /** Which building stands in which slot, so they stay where they were put. */
+  /** Which building stands in which slot, so they stay where they were put: on the ground, and on the station in orbit. */
   grid?: (Build | '')[];
+  ring?: (Build | '')[];
+  /** Station segments. Each opens one more slot in orbit. */
+  hull?: number;
+  /** Stages of the buildings that can be improved (missing = 1). */
+  tier?: Partial<Record<Build, number>>;
+  /** 0-100. People who were taken by force do not work much, and may take up arms. */
+  unrest?: number;
+  /** Who they belonged to before. */
+  was?: number;
   /** City districts. Each opens one more building slot. */
   city?: number;
   /** What the owner wants this world to become; it builds itself up when there is alloy. */
@@ -210,6 +220,12 @@ export interface Realm {
   autoHaul: boolean;
   /** What gets built without being asked. Player only (missing = nothing). */
   autoBuild?: AutoBuild;
+  /** Standing orders on the market: buy up to `min` a little every day, sell what is above `max` (0 = off). Player only. */
+  keep?: Partial<Record<Ware, { min: number; max: number }>>;
+  /** What the stores gain or lose a day by themselves, lately. Player only. */
+  flow?: Record<Ware, number>;
+  /** The highest rank the realm has reached (see asks.ts). Player only. */
+  rank?: number;
   /** Institutions of a free crown: the step reached, and percent to the next. */
   law?: { level: number; grow: number };
   /** Days it began a war of conquest, the last few. */
@@ -228,10 +244,18 @@ export interface Realm {
   peak: number;
 }
 
-/** Governors and teachers are found without being asked unless switched off. */
-export interface AutoBuild { worlds: boolean; ships: boolean; rooms: boolean; lords?: boolean; school?: boolean }
+/** Governors, councillors and teachers are found without being asked unless switched off. */
+export interface AutoBuild { worlds: boolean; ships: boolean; lords?: boolean; school?: boolean; council?: boolean }
 /** Trade treaties, and guarantees given by a to b. */
 export interface Deal { kind: 'trade' | 'guard'; a: number; b: number; since: number }
+/** Goods every day from one realm to another, for credits, until a day. */
+export interface Supply { id: number; from: number; to: number; good: Ware; rate: number; price: number; until: number; /** Did it arrive yesterday? */ ok: boolean }
+/** Pirates who have settled in a system near your lanes. */
+export interface Haven { sys: number; fleet: number; since: number }
+/** Armed rebels on one of your worlds. `lord` is the governor behind them (0 = nobody). */
+export interface Rising { sys: number; fleet: number; lord: number; since: number; until: number }
+/** Something one of your people wants from you. It waits quietly in a list. */
+export interface Ask { id: number; kind: 'build' | 'goods' | 'fleet' | 'clear'; sys: number; who: number; what: string; n: number; since: number; until: number; got: number; pay: number }
 
 export interface Dyn { id: number; name: string; color: string }
 
@@ -268,6 +292,8 @@ export interface Fleet {
   host?: Record<number, number>;
   /** The enemy fleet it is hunting (0 or missing = none). */
   chase?: number;
+  /** Sent to clear a system, and where to go back to after that. */
+  errand?: { to: number; back: number };
 }
 
 export interface Convoy {
@@ -312,18 +338,19 @@ export interface League { target: number; leader: number; members: number[]; sin
 export interface Ev { id: number; kind: string; day: number; d: Record<string, number | string> }
 export interface Log { day: number; text: string; kind: 'war' | 'family' | 'realm' | 'station' | 'world'; mine: boolean }
 
+/** One of the people you know by name. */
 export interface Resident {
   id: number;
   name: string;
   fem: boolean;
   born: number;
   genes: number[];
+  /** What they do for a living. */
   knack: string;
-  /** Module id they work in (0 = idle). */
-  job: number;
-  pinned: boolean;
+  /** World they live on. */
+  at: number;
   mood: number;
-  /** Fleet they crew (0 = aboard the station). */
+  /** Fleet they crew (0 = at home). */
   fleet: number;
   cls: number;
   friend: number;
@@ -333,16 +360,8 @@ export interface Resident {
   since: number;
 }
 
-export interface Module { id: number; kind: string; x: number; y: number; done: number; on: boolean }
-
-export interface Station {
-  mods: Module[];
-  people: Resident[];
-  nextArrival: number;
-  /** Rolling per-day figures for the panel. */
-  rates: Record<string, number>;
-  strike: number;
-}
+/** The people of the realm, and until when they refuse to work. */
+export interface Station { people: Resident[]; nextArrival: number; strike: number }
 
 /** `help` lists the fleets that join from next door, and the system each comes from. */
 export interface Side { realm: number; fleets: number[]; cmd: number; power: number; help: { id: number; sys: number }[]; /** Out on a lane: the end this side came from. Friends from there are no surprise to anyone. */ from?: number }
@@ -373,6 +392,10 @@ export interface State {
   /** Alliances as realm id pairs. */
   pacts: [number, number][];
   deals?: Deal[];
+  supply?: Supply[];
+  havens?: Haven[];
+  risings?: Rising[];
+  asks?: Ask[];
   league: League | null;
   trade: Trade;
   station: Station;
@@ -562,7 +585,7 @@ export const creditCost = (cls: number) => Math.round(WING_COST[cls] * 0.22 * DE
 export const mouths = (c: number) => ((WING_COST[c] || 0) * (EATS[c] || 0)) / 130;
 export const bulk = (f: Fleet) => f.wings.reduce((n, w, c) => n + w * mouths(c), 0);
 /** Credits a day per unit of bulk. */
-export const PAY = 0.055;
+export const PAY = 0.1;
 /** Titans in dock keep only a skeleton crew. */
 export const DOCKED = 0.35;
 /** Great ships without enough small ones around them are easy prey: 1 is well screened, down to 0.65. */
@@ -613,19 +636,18 @@ export function realmPower(s: State, r: number): number {
 /** Direct systems a ruler can run without strain. */
 export function grip(s: State, r: Realm): number {
   const c = ruler(s, r);
-  const hall = r.id === s.player && s.station.mods.some(m => m.kind === 'office' && m.done <= s.day) ? 1 : 0;
-  const st = seated(s, r, 'steward')?.skills.steward ?? 0;
-  let courts = 0;
-  for (const y of s.systems) if (y.extra && y.owner === r.id && !y.occ && y.extra.includes('court')) courts++;
+  const st = seated(s, r, 'steward')?.skills.steward ?? 0, courts = Math.min(COURTS, magistrates(s, r.id));
   // Lords who are content take work off the crown.
   let calm = 0;
   for (const k in r.lords) if (r.lords[k].plot < 10) calm++;
-  return 3 + Math.min(4, Math.floor(calm / 3)) + Math.floor((c?.skills.steward ?? 4) / 4) + hall + Math.min(2, courts) + (st >= 8 ? 2 : st ? 1 : 0);
+  return 3 + Math.min(4, Math.floor(calm / 3)) + Math.floor((c?.skills.steward ?? 4) / 4) + courts + (st >= 8 ? 2 : st ? 1 : 0) + (r.rank ?? 0);
 }
+/** Magistrates that count. */
+export const COURTS = 3;
+const magistrates = (s: State, r: number) => { let n = 0; for (const y of s.systems) if (y.extra && y.owner === r && !y.occ && y.extra.includes('court')) n++; return n; };
 /** Worlds with a governor a realm can keep an eye on. Past that they pay less and less: that land is better off with a vassal. */
 export function reachOf(s: State, r: Realm): number {
-  const hall = r.id === s.player && s.station.mods.some(m => m.kind === 'office' && m.done <= s.day) ? 2 : 0;
-  return 5 + Math.floor((ruler(s, r)?.skills.steward ?? 4) / 2) + Math.floor((seated(s, r, 'steward')?.skills.steward ?? 0) / 3) + hall + (r.law?.level ?? 0);
+  return 5 + Math.floor((ruler(s, r)?.skills.steward ?? 4) / 2) + Math.floor((seated(s, r, 'steward')?.skills.steward ?? 0) / 3) + Math.min(COURTS, magistrates(s, r.id)) + (r.law?.level ?? 0) + (r.rank ?? 0);
 }
 export const governed = (s: State, r: number) => s.systems.reduce((n, y) => n + (y.owner === r && y.lord ? 1 : 0), 0);
 /** What reaches the treasury of what governors owe. */

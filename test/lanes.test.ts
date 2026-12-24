@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JUMP, direct, held, me, near, points, shipCount, type Fleet, type State } from '../src/dynasty/core.ts';
-import { autoTick, fleetGoal, nextUp, purpose, spotFor } from '../src/dynasty/auto.ts';
+import { autoTick, bestSite, fleetGoal, realmNeeds, nextUp, purpose } from '../src/dynasty/auto.ts';
 import { problems } from '../src/dynasty/check.ts';
 import { moveTick, orderFleet, orderWings } from '../src/dynasty/economy.ts';
 import { fronts } from '../src/dynasty/fronts.ts';
 import { buildWings, makeFleet, newState } from '../src/dynasty/gen.ts';
 import { tick } from '../src/dynasty/sim.ts';
-import { canPlace, power } from '../src/dynasty/station.ts';
+import { used } from '../src/dynasty/worlds.ts';
 import { autoResolve, battleTick, crossfire, finishBattle, startWar, withdraw } from '../src/dynasty/war.ts';
 
 /** Two systems with a lane between them, no walls, and a war. */
@@ -54,7 +54,7 @@ test('friends at either end of the lane help, and only the far end counts as cro
 });
 test('the beaten go back the way they came, and nobody fights twice on the spot', () => {
   const { s, foe, a, b } = stage();
-  const f = put(s, s.player, a, 1700, [b], 2), g = put(s, foe, b, 12000, [a], 3);
+  const f = put(s, s.player, a, 2400, [b], 2), g = put(s, foe, b, 3600, [a], 3);
   step(s);
   const r = finishBattle(s, s.battle!, autoResolve(s, s.battle!));
   assert.equal(r.won, false); assert.ok(r.lane);
@@ -101,17 +101,15 @@ const quiet = (seed = 7) => { const s = newState({ seed, size: 'small' }); retur
 const run = (s: State, days: number, rich = false) => { for (let i = 0; i < days; i++) { s.events = []; if (rich) { const r = me(s); r.alloy = r.credits = 300; } if (s.battle) finishBattle(s, s.battle, autoResolve(s, s.battle)); tick(s); } s.events = []; };
 
 test('off until asked for, and each part works alone', () => {
-  const size = (s: State) => ({ rooms: s.station.mods.length, worlds: held(s, s.player).reduce((n, y) => n + y.bastion + y.works + y.port + (y.depot >= 0 ? 1 : 0) + (y.job ? 1 : 0), 0) });
-  const none = quiet(), was = size(none); run(none, 90, true); assert.deepEqual(size(none), was);
-  const w = quiet(); me(w).autoBuild = { worlds: true, ships: false, rooms: false }; run(w, 90, true);
-  assert.ok(size(w).worlds > was.worlds + 2); assert.equal(size(w).rooms, was.rooms); assert.equal(me(w).queue.length, 0);
-  const r = quiet(); me(r).autoBuild = { worlds: false, ships: false, rooms: true }; run(r, 200, true);
-  assert.ok(size(r).rooms > was.rooms + 3); assert.equal(size(r).worlds, was.worlds);
-  const p = power(r); assert.ok(p.used <= p.made + 3, `power ${p.used} of ${p.made}`);
+  const size = (s: State) => held(s, s.player).reduce((n, y) => n + y.bastion + y.works + y.port + (y.extra?.length ?? 0) + (y.depot >= 0 ? 1 : 0) + (y.job ? 1 : 0), 0);
+  const none = quiet(), was = size(none); run(none, 90, true); assert.equal(size(none), was);
+  const w = quiet(); me(w).autoBuild = { worlds: true, ships: false }; run(w, 90, true);
+  assert.ok(size(w) > was + 2); assert.equal(me(w).queue.length, 0);
+  const f = quiet(); me(f).autoBuild = { worlds: false, ships: true }; run(f, 60, true); assert.equal(size(f), was);
 });
 test('auto build keeps a reserve and puts your own orders first', () => {
   const s = quiet(), r = me(s);
-  r.autoBuild = { worlds: true, ships: true, rooms: true };
+  r.autoBuild = { worlds: true, ships: true };
   s.day = 3; r.alloy = 41; r.credits = 31; autoTick(s); assert.equal(r.alloy, 41);
   r.alloy = r.credits = 500; orderWings(r, [0, 0, 0, 1, 0, 0, 0, 0, 0, 0]); autoTick(s); assert.equal(r.alloy, 500);
 });
@@ -123,19 +121,20 @@ test('auto build follows the plan you gave a world', () => {
 });
 test('ships stop at what the realm can keep', () => {
   const s = quiet(), r = me(s);
-  r.autoBuild = { worlds: false, ships: true, rooms: false };
+  r.autoBuild = { worlds: false, ships: true };
   run(s, 900, true);
   const p = s.fleets.filter(f => f.realm === r.id && !f.levy).reduce((n, f) => n + points(f.ships), 0);
   assert.ok(p <= fleetGoal(s, r) * 1.45, `${p}`);
 });
-test('rooms go where they fit', () => {
-  const s = quiet();
-  for (const k of ['quarters', 'yard', 'reactor']) { const at = spotFor(s, k)!; assert.equal(canPlace(s, k, at[0], at[1]), ''); }
+test('what the realm lacks gets built where it suits', () => {
+  const s = quiet(), r = me(s); r.food = 20; r.flow = { food: -1, ore: 0, fuel: 0, alloy: 0 };
+  assert.ok(realmNeeds(s, r).some(x => x[0] === 'farm'));
+  const at = bestSite(s, r, 'farm', direct(s, r.id))!; assert.ok(at.y.kind === 'food' || at.y.id === r.seat);
 });
 test('ten years on auto build with ordinary income leaves a sound realm', () => {
   const s = quiet(11), r = me(s);
-  r.autoBuild = { worlds: true, ships: true, rooms: true };
+  r.autoBuild = { worlds: true, ships: true };
   run(s, 1200);
   assert.deepEqual(problems(s), []);
-  assert.ok(s.over || s.station.mods.length > 12);
+  assert.ok(s.over || direct(s, r.id).reduce((n, y) => n + used(y) + used(y, 'orbit'), 0) > 12);
 });

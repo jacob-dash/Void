@@ -40,7 +40,7 @@ button.mini { padding: 1px 9px; font-size: 12px; }
 
 /* ---- Strategy screen ---- */
 #game { position: fixed; inset: 0; }
-#map, #deck, #globe { position: absolute; inset: 0; width: 100%; height: 100%; }
+#map, #globe { position: absolute; inset: 0; width: 100%; height: 100%; }
 #top { position: absolute; left: 0; right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); white-space: nowrap; }
 #top .me { display: flex; align-items: center; gap: 8px; cursor: pointer; line-height: 1.2; }
 #top .me b { display: block; }
@@ -162,9 +162,9 @@ input[type=text] { font: inherit; color: var(--text); background: var(--panel-2)
 .check.top { align-items: flex-start; } .check.top i { margin-top: 3px; } .check.top small { display: block; line-height: 1.35; }
 
 /* ---- Building on a world ---- */
-#dock { position: absolute; left: 288px; right: 338px; bottom: 10px; max-width: 960px; margin: 0 auto; display: grid; grid-template-columns: 196px minmax(0, 1fr) 208px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
-#dock > section { padding: 10px 12px; border-right: 1px solid var(--line); min-width: 0; height: 176px; overflow-y: auto; } #dock > section:last-child { border: 0; }
-#dock:not(.hidden) ~ #toasts { bottom: 198px; }
+#dock { position: absolute; left: 288px; right: 338px; bottom: 10px; max-width: 960px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 190px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+#dock > section { padding: 10px 12px; border-right: 1px solid var(--line); min-width: 0; height: 208px; overflow-y: auto; } #dock > section:last-child { border: 0; }
+#dock:not(.hidden) ~ #toasts { bottom: 230px; }
 .ico { display: block; flex: none; }
 .district { border-radius: 9px; padding: 4px 6px 7px; margin: 0 -6px; border: 1px solid transparent; } .district + .district { margin-top: 3px; } .district.on { background: var(--accent-soft); border-color: var(--accent); }
 .dname { display: flex; gap: 8px; align-items: center; cursor: pointer; } .dname span { display: flex; flex: 1; justify-content: space-between; } .dname:hover span { color: var(--accent-2); }
@@ -187,4 +187,27 @@ input[type=text] { font: inherit; color: var(--text); background: var(--panel-2)
 .strip { display: flex; gap: 3px; align-items: center; margin-top: 3px; } .strip i { width: 13px; height: 13px; border: 1px dashed var(--line-2); border-radius: 3px; }
 @keyframes pulse { to { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .boxes i.now { animation: none; } }
-@media (min-width: 1700px) { .tile { width: 66px; height: 66px; } #dock > section { height: 192px; } #dock:not(.hidden) ~ #toasts { bottom: 214px; } }
+@media (min-width: 1700px) { #dock .tile { width: 58px; height: 60px; } #dock > section { height: 226px; } #dock:not(.hidden) ~ #toasts { bottom: 248px; } }
+#dock .tile { width: 46px; height: 50px; } #dock .tiles h3 { margin-bottom: 3px; }
+#dock .district { display: flex; gap: 8px; align-items: center; padding: 2px 6px; } #dock .district + .district { margin-top: 0; } #dock .dname { flex: 1; } #dock .boxes { margin: 0; } #dock .boxes i { flex: 0 0 22px; height: 18px; line-height: 15px; }
+#dock .districts { min-height: 56px; margin-bottom: 5px; }
+.toast.go { pointer-events: auto; cursor: pointer; } .toast.go:hover { background: var(--hover); }
+.badge { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--bad); color: #1b1a18; font-size: 11px; font-weight: 700; line-height: 16px; }
+#top .go { cursor: pointer; } #top .go:hover b { color: var(--accent-2); }
+.alert .row { margin-top: 5px; } .alert > button { margin: 3px 0 0; display: block; }
+
+/* ---- Your worlds ---- */
+.realm { display: grid; grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.realm nav { grid-column: 1 / -1; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.realm > section { overflow-y: auto; padding: 14px 16px; } .realm .side { background: var(--panel); border-left: 1px solid var(--line); }
+.wrow { display: grid; grid-template-columns: 170px 84px minmax(0, 1fr) minmax(130px, 210px) 96px; gap: 12px; align-items: center; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); margin-bottom: 6px; }
+.stations .wrow { grid-template-columns: 170px 0 minmax(0, 1fr) minmax(190px, 260px) 110px; }
+.wname { cursor: pointer; line-height: 1.3; min-width: 0; } .wname > b, .wname > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wname:hover b { color: var(--accent-2); }
+.wdist { display: flex; gap: 6px; } .pipbox { display: flex; gap: 3px; align-items: center; cursor: pointer; padding: 3px 4px; border-radius: 7px; } .pipbox:hover { background: var(--hover); }
+.wrow .tile { width: 38px; height: 40px; border-radius: 7px; } .wrow .tile .ico { width: 25px; height: 25px; } .wrow .tilegrid { gap: 4px; }
+.wstate small { display: block; line-height: 1.3; } .wstate .tag { margin: 3px 4px 0 0; } .wact { text-align: right; }
+.wares { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; } .ware { padding: 14px; } .ware .bar { margin: 6px 0; } .ware button { white-space: nowrap; } .cr { opacity: .7; font-size: 12px; }
+.contract { background: var(--panel-2); border-radius: 9px; padding: 7px 10px; margin-bottom: 6px; }
+.folk { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px; }
+.realm .main.ships { max-width: 720px; }
+@media (max-width: 1400px) { .realm { grid-template-columns: minmax(0, 1fr) 280px; } .wrow { grid-template-columns: 140px 84px minmax(0, 1fr) 150px 80px; gap: 8px; } .stations .wrow { grid-template-columns: 140px 0 minmax(0, 1fr) 190px 100px; } }

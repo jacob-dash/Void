@@ -11,6 +11,7 @@ import { orderFleet } from './economy.ts';
 import { reasons, remember, sum, type Reason } from './people.ts';
 import { charter, crownReach, dues, leaveBloc, overReach } from './compact.ts';
 import { RESPECT, level, shake } from './law.ts';
+import { ANGER } from './order.ts';
 import { give, quitWar, secede, sideOf, startWar } from './war.ts';
 
 /** Share of everything a vassal produces that goes to the crown. */
@@ -105,7 +106,7 @@ export function makeVassal(s: State, id: number): Realm | null {
 /** Hand one of your own worlds to a vassal. */
 export function cede(s: State, sys: number, v: Realm): void {
   const y = s.systems[sys], plan = y.plan;
-  give(s, sys, v.id);
+  give(s, sys, v.id, ANGER.given);
   y.plan = plan;
   remember(s, ruler(s, v), ruler(s, me(s)), 20, `Gave us ${y.name}`, 14);
   log(s, 'realm', `${y.name} passes to your vassal ${v.name}.`, true);

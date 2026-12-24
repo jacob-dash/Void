@@ -20,7 +20,9 @@ import { newState } from '../src/dynasty/gen.ts';
 import { family, single, sum } from '../src/dynasty/people.ts';
 import { callBanners, declare, grant, joinFleets, lordCandidates, pickTerms, revoke } from '../src/dynasty/politics.ts';
 import { tick } from '../src/dynasty/sim.ts';
-import { GRID_H, GRID_W, MODS } from '../src/dynasty/station.ts';
+import { LOT, WARES, mostLots, trade } from '../src/dynasty/economy.ts';
+import * as Q from '../src/dynasty/asks.ts';
+import { sendFleet } from '../src/dynasty/order.ts';
 import { autoResolve, finishBattle, makePeace, noTerms, peaceReasons, sideOf, withdraw } from '../src/dynasty/war.ts';
 
 const seen = new Map<string, number>();
@@ -36,10 +38,13 @@ function act(s: State, q: { rng: number }): void {
     case 39: { const c = realmList(s).flatMap(x => C.claimants(s, x.id).map(k => ({ k, x }))).filter(x => C.shelterOffer(s, x.k, x.x.id).ok); if (c.length) C.shelter(s, pick(q, c).k); break; }
     case 40: { const h = C.hosted(s, r.id).filter(x => !A.warBlock(s, x.realm)); if (h.length && chance(q, 0.3)) { const x = pick(q, h); declare(s, r.id, x.realm.id, { kind: 'throne', who: x.c.id, oath: C.bestPromise(s, x.c, r) }); } break; }
     case 41: L.found(s, r); if (chance(q, 0.2) && !y.occ && !y.siege) raze(y, pick(q, BUILDS)); else A.develop(s, y.id, pick(q, BUILDS)); break;
-    case 42: { const c = family(s, r.dyn).filter(x => T.young(s, x) && x.realm === r.id); if (c.length) { const k = pick(q, c); k.focus = pick(q, T.SKILLS); const m = T.teachers(s, k); if (m.length) k.mentor = pick(q, m).id; } r.autoBuild = { worlds: false, ships: false, rooms: false, ...r.autoBuild, lords: chance(q, 0.8), school: chance(q, 0.8) }; break; }
+    case 42: { const c = family(s, r.dyn).filter(x => T.young(s, x) && x.realm === r.id); if (c.length) { const k = pick(q, c); k.focus = pick(q, T.SKILLS); const m = T.teachers(s, k); if (m.length) k.mentor = pick(q, m).id; } r.autoBuild = { worlds: false, ships: false, ...r.autoBuild, lords: chance(q, 0.8), school: chance(q, 0.8) }; break; }
     case 33: { const g = s.fleets.filter(x => hostile(s, x.realm, r.id) && !x.rout); if (f && !f.rout && !f.levy && g.length) f.chase = pick(q, g).id; break; }
-    case 34: if (chance(q, 0.2)) r.autoBuild = { worlds: chance(q, 0.5), ships: chance(q, 0.5), rooms: chance(q, 0.5) }; break;
-    case 0: case 1: case 2: case 3: { const k = pick(q, Object.keys(MODS).filter(x => x !== 'hall')); A.buyModule(s, k, int(q, 0, GRID_W - 1), int(q, 0, GRID_H - 1)); break; }
+    case 34: if (chance(q, 0.2)) r.autoBuild = { worlds: chance(q, 0.5), ships: chance(q, 0.5) }; break;
+    case 0: { const g = pick(q, WARES); trade(s, r, g, chance(q, 0.6), int(q, 1, 6)); if (chance(q, 0.2)) trade(s, r, g, true, mostLots(s, r, g) || 1); assert.ok(LOT > 0); break; }
+    case 1: { const g = pick(q, WARES); r.keep = { ...r.keep, [g]: { min: int(q, 0, 2) * 50, max: int(q, 0, 2) * 150 } }; break; }
+    case 2: { const g = pick(q, WARES), buy = chance(q, 0.6), l = D.suppliers(s, g, buy).filter(x => x.o.ok); if (l.length) D.signSupply(s, l[0].r, g, buy); else if (s.supply?.length && chance(q, 0.1)) D.endSupply(s, s.supply[0].id); break; }
+    case 3: { const a = s.asks?.length ? pick(q, s.asks) : null; if (a && Q.giveGoods(s, a.id)) { if (chance(q, 0.2)) Q.refuse(s, a.id); } for (const h of [...(s.havens ?? []), ...(s.risings ?? [])]) sendFleet(s, h.sys); break; }
     case 4: queueWing(s, r, int(q, 1, CLS_NAME.length - 1)); break;
     case 5: A.buyHauler(s); break;
     case 6: { const n = int(q, 0, 5), k = pick(q, BUILDS); if (n < 2) queueAt(s, r, y, k, int(q, 0, 7)); else if (n === 2) cancelBuild(s, r, y, int(q, -1, 3)); else if (n === 3) hasten(s, r, y, int(q, 0, 4)); else if (n === 4) swapBuild(s, r, y, pick(q, BUILDS), k); } A.develop(s, y.id, 'works'); if (chance(q, 0.3)) y.plan = pick(q, ['', ...PLANS]); break;

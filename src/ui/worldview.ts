@@ -183,7 +183,7 @@ export class WorldView {
     return img;
   }
   private moons(y: Sys, cx: number, cy: number, r: number, now: number): void {
-    const c = this.ctx, list = (['foundry', 'farm', 'exchange', 'store', 'yard', 'barracks', 'academy', 'court'] as const).filter(k => has(y, k) || y.job?.kind === k);
+    const c = this.ctx, list = (['foundry', 'farm', 'exchange', 'store', 'commons', 'clinic', 'watch', 'barracks', 'academy', 'court', 'yard'] as const).filter(k => has(y, k) || y.job?.kind === k);
     list.forEach((k, i) => {
       // Above the planet, side by side. Each one shows the icon it has in its slot.
       const wide = Math.min(62, (r * 3.4) / list.length), x = cx + (i - (list.length - 1) / 2) * wide, py = cy - r * 1.3 - 10 + Math.abs(i - (list.length - 1) / 2) ** 2 * 3, busy = y.job?.kind === k ? y.job : null, img = this.icon(k, y);

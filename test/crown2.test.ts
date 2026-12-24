@@ -161,7 +161,7 @@ test('a version 4 save loads with lanes, dues and no compacts', () => {
   old.v = 4; delete old.trade;
   for (const x of Object.values(old.realms) as Record<string, unknown>[]) { delete x.bloc; delete x.toll; if (x.oath) { const o = x.oath as Record<string, unknown>; delete o.since; delete o.merge; delete o.dues; } }
   const m = migrate(old)!;
-  assert.equal(m.v, 6); assert.ok(m.trade.routes.length > 0); assert.ok(m.realms[vs[0].id].oath!.dues > 0);
+  assert.equal(m.v, 7); assert.ok(m.trade.routes.length > 0); assert.ok(m.realms[vs[0].id].oath!.dues > 0);
   assert.deepEqual(problems(m), []); assert.equal(m.realms[r.id].toll, 0);
 });
 test('riseUp and splitBloc leave a sound state when the leader is already gone', () => {

@@ -57,13 +57,13 @@ test('a crown can call a vassal off', () => {
 });
 test('a friend of both sides comes for the one who was attacked', () => {
   const s = world(), p = me(s), [t, f] = others(s);
-  s.pacts = [[p.id, f.id], [t.id, f.id]];
+  s.pacts = [[p.id, f.id], [t.id, f.id]]; like(s, f, t, 40);
   startWar(s, p.id, t.id, { kind: 'fealty' });
   assert.ok(warBetween(s, p.id, f.id)); assert.ok(!pact(s, p.id, f.id));
 });
 test('every world has its own switch, and the one for the realm is only the default', () => {
   const s = world(), p = me(s), list = direct(s, p.id).filter(y => nextStep(s, y, purpose(s, y)));
-  s.day += 0; p.autoBuild = { worlds: false, ships: false, rooms: false };
+  s.day += 0; p.autoBuild = { worlds: false, ships: false };
   for (const y of s.systems) y.job = null;
   const y = list[0];
   assert.ok(!selfBuilt(s, y)); y.auto = true; assert.ok(selfBuilt(s, y)); assert.ok(list.slice(1).every(q => !selfBuilt(s, q)));

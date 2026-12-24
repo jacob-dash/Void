@@ -12,7 +12,7 @@ import { grant } from './politics.ts';
 import { PROMISE, claimOn, thrownOut } from './claims.ts';
 
 export const NEW_HOUSE = 60;
-type Style = Exclude<Plan, ''>;
+type Style = Exclude<Plan, '' | 'home'>;
 const SKILL: Record<Style, Skill> = { fortress: 'command', industry: 'steward', hub: 'charm' };
 
 /** A new family: head, partner, children. The same seed gives the same people, so they can be shown first. */

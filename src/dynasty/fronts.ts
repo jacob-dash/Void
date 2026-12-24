@@ -62,7 +62,7 @@ export const GUARD = 2;
 /** Fleets on guard act alone: meet raiders and sieges nearby if they can win, then go back to their post. */
 export function guardTick(s: State): void {
   for (const f of s.fleets) {
-    if (f.post < 0 || f.auto || f.rout || f.levy) continue;
+    if (f.post < 0 || f.auto || f.rout || f.levy || f.errand) continue;
     const end = f.path[f.path.length - 1] ?? f.sys;
     const foe = answer(s, f);
     const to = foe >= 0 ? foe : f.post;
@@ -78,7 +78,8 @@ function answer(s: State, f: Fleet): number {
   for (const y of s.systems) {
     const d = jumps(s, f.post, y.id);
     if (d > GUARD) continue;
-    const ours = y.owner === f.realm || allied(s, y.owner, f.realm);
+    // In peace they also clear out pirates who settled close by.
+    const ours = y.owner === f.realm || allied(s, y.owner, f.realm) || (!foes.length && f.realm === s.player && !!s.havens?.some(h => h.sys === y.id));
     if (!ours) continue;
     const there = m.at.get(y.id) ?? 0, lost = y.occ > 0 && foes.includes(y.occ);
     if (!there && !lost) continue;

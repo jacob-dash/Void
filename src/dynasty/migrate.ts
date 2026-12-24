@@ -1,10 +1,10 @@
 // Brings saves from the first version up to date. The old galaxy stays its old size.
-import { garrCap } from './worlds.ts';
+import { BUILD, finishBuild, garrCap, levelOf, maxOf, opener, sites, used } from './worlds.ts';
 import { markHolds } from './gen.ts';
 import { giveClaim } from './claims.ts';
 import { newOath } from './vassals.ts';
 import { survey } from './trade.ts';
-import { YEAR, points, type Char, type Post, type State } from './core.ts';
+import { YEAR, points, type Build, type Char, type Post, type State } from './core.ts';
 
 export function migrate(s: State): State {
   if (s.v < 2) first(s);
@@ -12,7 +12,30 @@ export function migrate(s: State): State {
   if (s.v < 4) oaths(s);
   if (s.v < 5) lanes(s);
   if (s.v < 6) holds(s);
+  if (s.v < 7) ground(s);
   return s;
+}
+/** Version 7: the rooms of the old station become buildings on your home world, and a station in orbit of every world. */
+function ground(s: State): void {
+  type Old = { mods?: { kind: string }[]; rates?: unknown };
+  const old = s.station as Old, r = s.realms[s.player], home = s.systems[r.seat], n = (k: string) => old.mods?.filter(m => m.kind === k).length ?? 0;
+  const put = (k: Build, lvl = 1) => { while (levelOf(home, k) < Math.min(lvl, maxOf(home, k))) finishBuild(home, k); };
+  if (n('smelter')) put('foundry', n('smelter') + 1);
+  if (n('farm')) put('farm', n('farm') + 1);
+  if (n('yard')) put('yard');
+  if (n('commons')) put('commons');
+  if (n('clinic')) put('clinic');
+  if (n('guard')) put('watch');
+  if (n('office')) put('court');
+  if (n('vault')) put('store');
+  if (n('dock') > 1) put('port');
+  // Room enough for what stood there before, everywhere.
+  for (const y of s.systems) for (const z of ['ground', 'orbit'] as const) while (used(y, z) > sites(s, y, z) && levelOf(y, opener(z)) < BUILD[opener(z)].max) finishBuild(y, opener(z));
+  while (levelOf(home, 'city') < Math.min(3, Math.ceil(n('quarters') / 2) - 1)) finishBuild(home, 'city');
+  delete old.mods; delete old.rates;
+  for (const p of s.station.people) { p.at = r.seat; delete (p as { job?: number }).job; delete (p as { pinned?: boolean }).pinned; }
+  if (r.autoBuild) delete (r.autoBuild as { rooms?: boolean }).rooms;
+  s.v = 7;
 }
 /** Version 6: building slots, natural strongholds, militia. */
 function holds(s: State): void {

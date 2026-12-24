@@ -31,6 +31,8 @@ acts.opt = (a, b) => {
   const v = viewEvent(s, e), from = s.log.length;
   choose(s, e, Number(a));
   if (v?.screen?.startsWith('peace:') && a === '0') { acts.peace(v.screen.slice(6), ''); return; }
+  const to = v?.opts[Number(a)]?.screen;
+  if (to?.startsWith('map:')) acts.sys(to.slice(4), '');
   const l = s.log[s.log.length - 1];
   if (s.log.length > from && l) toast(l.text, l.kind);
 };
@@ -161,7 +163,7 @@ export function reportModal(s: State, a: After): void {
     ${titanLine(r)}
     ${r.fate.length ? `<h3>People</h3><div class="faces">${r.fate.map(f => fig(s, s.chars[f.who], f.what, 80)).join('')}</div>` : ''}
     ${r.cover ? `<p>${esc(r.cover)} covered ${r.won ? 'their' : 'your'} retreat: ${r.saved} ships got away that would have been lost.</p>` : r.won ? '' : '<p>No other fleet of yours was within two jumps to cover the retreat, so the stragglers were run down.</p>'}
-    ${a.lost.length ? `<p>${esc(a.lost.join(', '))} from your station did not come home. Their friends will take it hard.</p>` : ''}
+    ${a.lost.length ? `<p>${esc(a.lost.join(', '))} from your worlds did not come home. Their friends will take it hard.</p>` : ''}
     ${r.loot ? `<p>Your crews strip the wrecks: ${r.loot} credits and ${Math.round(r.loot * 0.4)} alloy.</p>` : ''}
     ${w ? `<p>The war with ${esc(foe.name)} now stands at <b class="${tone(v)}">${signed(v)}</b> (${signed(r.won ? r.score : -r.score)} from this battle). ${r.won ? `${esc(ruler(s, foe).name)} thinks of you at ${signed(opinion(s, ruler(s, foe), ruler(s, me(s))))}.` : 'Your survivors are falling back.'}</p>` : foe.reaver && r.won && !r.lane && s.systems[r.sys].owner !== s.player ? '<p>Hold the system for 6 days to claim it.</p>' : ''}
     <div class="row end">${r.won ? '' : btn('Rebuild the fleet', 'yard')}${w && enemiesOf(s, s.player).length ? btn('Peace table', 'peace', w.id) : ''}${btn('Continue', 'close', '', { cls: 'primary' })}</div>`, '', true);

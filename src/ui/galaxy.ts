@@ -163,6 +163,7 @@ export class GalaxyView {
 
     // Systems.
     c.textAlign = 'center';
+    const trouble = new Set([...(s.havens ?? []), ...(s.risings ?? [])].map(x => x.sys));
     for (const y of s.systems) {
       const px = this.sx(y.x), py = this.sy(y.y);
       if (px < -80 || px > this.w + 80 || py < -60 || py > this.h + 60) continue;
@@ -193,6 +194,18 @@ export class GalaxyView {
         const q = 6 * Math.max(0.7, Math.min(1.3, z)), mx = px - size - q - 3, my = py - size + 1;
         c.fillStyle = '#d9b48a'; c.strokeStyle = 'rgba(18,17,15,.9)'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(mx - q, my + q * 0.7); c.lineTo(mx - q * 0.2, my - q); c.lineTo(mx + q * 0.3, my - q * 0.2); c.lineTo(mx + q * 0.6, my - q * 0.6); c.lineTo(mx + q * 1.2, my + q * 0.7); c.closePath(); c.stroke(); c.fill();
+      }
+      if (y.owner === s.player && (y.unrest ?? 0) > 20 && z > 0.3) {
+        // Restless: a spark above the name, brighter the worse it is.
+        const q = 5 * Math.max(0.8, Math.min(1.3, z)), ux = px + size + 6, uy = py - size - 2;
+        c.globalAlpha = 0.55 + Math.min(0.45, y.unrest! / 100); c.fillStyle = y.unrest! > 40 ? '#e06c6c' : '#e0a050';
+        c.beginPath(); c.moveTo(ux, uy - q * 1.5); c.lineTo(ux + q, uy + q * 0.3); c.lineTo(ux + q * 0.3, uy + q * 0.1); c.lineTo(ux + q * 0.2, uy + q * 1.4); c.lineTo(ux - q, uy - q * 0.1); c.lineTo(ux - q * 0.2, uy - q * 0.1); c.closePath(); c.fill(); c.globalAlpha = 1;
+      }
+      if (trouble.has(y.id)) {
+        // Pirates or rebels: a red flag that can be seen from far out.
+        const q = 9 * Math.max(0.9, Math.min(1.4, z)), fx = px - size - 4, fy = py - size - 2;
+        c.strokeStyle = '#e06c6c'; c.fillStyle = `rgba(224,108,108,${0.7 + 0.3 * Math.sin(now / 260)})`; c.lineWidth = 2;
+        c.beginPath(); c.moveTo(fx, fy + q); c.lineTo(fx, fy - q); c.stroke(); c.beginPath(); c.moveTo(fx, fy - q); c.lineTo(fx - q * 1.5, fy - q * 0.4); c.lineTo(fx, fy + q * 0.2); c.fill();
       }
       if (y.port) { c.fillStyle = '#e0c060'; c.fillRect(px - size - 6, py + 2, 5, 5); }
       if (y.owner === s.player && z > 0.4 && !gate(y) && y.plan !== 'fortress' && shields(s, s.player, y.id).length > 1) {

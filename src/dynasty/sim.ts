@@ -10,6 +10,8 @@ import { commandTick, installHooks, politicsTick } from './politics.ts';
 import { schoolTick } from './school.ts';
 import { stationTick } from './station.ts';
 import { worldTick } from './worlds.ts';
+import { orderTick } from './order.ts';
+import { askTick } from './asks.ts';
 import { battleTick, siegeTick, warScoreTick } from './war.ts';
 
 installHooks();
@@ -34,6 +36,8 @@ export function tick(s: State): void {
   schoolTick(s);
   if (day % 30 === 3) for (const r of realmList(s)) courtTick(s, r);
   commandTick(s);
+  orderTick(s);
+  askTick(s);
   storyTick(s);
   // Drop decisions that no longer apply.
   s.events = s.events.filter(e => viewEvent(s, e));
@@ -41,7 +45,7 @@ export function tick(s: State): void {
 
 /** Goals for the first stretch, ticked off from the state itself. */
 export const GOALS: { id: string; text: string; done: (s: State) => boolean }[] = [
-  { id: 'build', text: 'Station: build a room. Quarters bring in more people.', done: s => s.station.mods.length > 9 },
+  { id: 'build', text: 'Worlds: click an empty slot and build something. Or switch auto build on and let your stewards choose.', done: s => s.systems.some(y => y.owner === s.player && (!!y.job || !!y.queue)) },
   { id: 'nest', text: 'Galaxy: send the Home Fleet to clear the Reavers next door, and stay six days to claim the system.', done: s => held(s, s.player).length > 6 },
   { id: 'wall', text: 'Galaxy: right click a border world and make it a fortress world. Marked crossings are the best places.', done: s => s.systems.some(y => y.owner === s.player && (y.plan === 'fortress' || (y.id !== me(s).seat && y.bastion >= 2))) },
   { id: 'lord', text: 'Court: put someone in each of the four council seats.', done: s => POST_IDS.every(p => seated(s, me(s), p)) },

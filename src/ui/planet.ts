@@ -11,7 +11,7 @@ import { NEW_HOUSE, freeBlock, hopefuls, installInvited, installNew, inviteOffer
 import { loyalty, opinion } from '../dynasty/people.ts';
 import { grant, lordCandidates } from '../dynasty/politics.ts';
 import {
-  FORT, PLAN, PLANS, RESERVE, STYLE, buildCost, garrCap, gate, levelOf, maxOf, nameOf, nextStep, purpose, selfBuilt, shield, shields, siegeForecast, sites, styleOf, used, zoneOf,
+  FORT, PLAN, PLANS, RESERVE, STYLE, buildCost, garrCap, gate, levelOf, maxOf, nameOf, nextStep, purpose, selfBuilt, shield, shields, siegeForecast, styleOf, zoneOf,
   type Siege,
 } from '../dynasty/worlds.ts';
 import { HOLDS } from '../dynasty/gen.ts';
@@ -21,7 +21,8 @@ import { cede, fealty, makeVassal } from '../dynasty/vassals.ts';
 import { vassalRow } from './crown.ts';
 import { G, acts, btn, close, esc, fig, meter, n0, open, realmDot, signed, tip, toast, tone, whyList, the } from './ctx.ts';
 import { charFace } from './portrait.ts';
-import { pickPanel, strip } from './surface.ts';
+import { pickPanel } from './surface.ts';
+import { settleYears, settling } from '../dynasty/order.ts';
 
 export const KIND = { food: 'Farm world', ore: 'Ore belts', fuel: 'Gas giant', trade: 'Trade world' } as const;
 export const GIVES = { food: 'food', ore: 'ore', fuel: 'fuel', trade: 'credits' } as const;
@@ -42,12 +43,12 @@ export function planetLeft(s: State): string {
   const v = serves(s, y.owner, s.player) ? s.realms[y.owner] : null, mine = y.owner === s.player || !!v, lord = s.chars[y.lord], l = lord && !v && me(s).lords[lord.id];
   const next = y.plan ? nextStep(s, y, y.plan) : '';
   const mineAll = myWorlds(s);
-  let h = `<div class="row between">${btn('Back to the map', 'screen', 'map', { tip: 'Escape' })}${y.owner === s.player && mineAll.length > 1 ? `<span class="row">${btn('&lsaquo;', 'nextWorld', y.id, { b: -1, cls: 'mini', tip: 'The world before this one' })}${btn('&rsaquo;', 'nextWorld', y.id, { b: 1, cls: 'mini', tip: 'The next world of yours' })}</span>` : ''}</div><h2 class="wrap">${y.name}</h2><small>${richText(y)}. ${near(s, y.id).length} lanes meet here.</small>
+  let h = `<div class="row between"><span class="row">${btn('Map', 'screen', 'map', { tip: 'Escape' })}${btn('All worlds', 'tab', 'worlds')}</span>${y.owner === s.player && mineAll.length > 1 ? `<span class="row">${btn('&lsaquo;', 'nextWorld', y.id, { b: -1, cls: 'mini', tip: 'The world before this one' })}${btn('&rsaquo;', 'nextWorld', y.id, { b: 1, cls: 'mini', tip: 'The next world of yours' })}</span>` : ''}</div><h2 class="wrap">${y.name}</h2><small>${richText(y)}. ${near(s, y.id).length} lanes meet here.</small>
   <div class="kv wrap"><span>Held by</span><span>${y.owner ? realmDot(s.realms[y.owner]) : 'Nobody'}</span></div>${s.realms[y.owner]?.liege ? `<div class="kv wrap"><span>Vassal of</span><span>${realmDot(s.realms[s.realms[y.owner].liege])}</span></div>` : ''}`;
   if (!mine) return `${h}<p class="soft wrap">You can look, but only its owner builds here.</p>`;
   if (y.hold) h += `<div class="alert info" style="cursor:default"><b>Natural stronghold: ${y.hold}</b><br><small>${HOLDS[y.hold]} Walls here can go two stages higher than anywhere else, and hold a fifth more.</small></div>`;
   h += `<h3>What is this world for?</h3>${PLANS.map(k => `<div class="check ${y.plan === k ? 'on' : ''}" data-act="plan" data-a="${y.id}" data-b="${y.plan === k ? '' : k}"${tip(PLAN[k].text)}><i></i><div class="grow">${PLAN[k].name}</div></div>`).join('')}
-  <small>${v ? `${esc(ruler(s, v).name)} decides here${y.plan ? ', and builds this when there is alloy to spare' : `, and left alone ${STYLE[styleOf(ruler(s, v))].toLowerCase()}`}. You can ask for a plan while they are loyal, or pay for something yourself.` : !y.plan ? (selfBuilt(s, y) && !y.lord ? `Left alone it becomes ${{ fortress: 'a fortress', industry: 'an industry', hub: 'a hub' }[purpose(s, y)]} world. Choose one to decide yourself.` : 'Choose one and it builds itself up. Or click a slot below and build it by hand.') : !next ? 'Everything the plan asks for is built.' : l ? `${esc(lord.name)} follows this out of ${lord.fem ? 'her' : 'his'} own purse.` : `Next: ${nameOf(y, next, levelOf(y, next) + 1)}, once you have ${buildCost(y, next).alloy + RESERVE} alloy. Fortress worlds go first.${selfBuilt(s, y) ? '' : ' Switched off for now.'}`}</small>
+  <small>${v ? `${esc(ruler(s, v).name)} decides here${y.plan ? ', and builds this when there is alloy to spare' : `, and left alone ${STYLE[styleOf(ruler(s, v))].toLowerCase()}`}. You can ask for a plan while they are loyal, or pay for something yourself.` : !y.plan ? (selfBuilt(s, y) && !y.lord ? `Left alone it becomes ${{ fortress: 'a fortress', industry: 'an industry', hub: 'a hub', home: 'a home' }[purpose(s, y)]} world. Choose one to decide yourself.` : 'Choose one and it builds itself up. Or click a slot below and build it by hand.') : !next ? 'Everything the plan asks for is built.' : l ? `${esc(lord.name)} follows this out of ${lord.fem ? 'her' : 'his'} own purse.` : `Next: ${nameOf(y, next, levelOf(y, next) + 1)}, once you have ${buildCost(y, next).alloy + RESERVE} alloy. Fortress worlds go first.${selfBuilt(s, y) ? '' : ' Switched off for now.'}`}</small>
   ${v ? '<small>What you build here, you pay for.</small>' : y.lord ? '' : selfRow(s, y)}`;
   return h;
 }
@@ -55,21 +56,13 @@ export function planetLeft(s: State): string {
 /** Everything you hold yourself or through governors, home first. */
 export const myWorlds = (s: State): Sys[] => s.systems.filter(y => y.owner === s.player).sort((a, b) => Number(b.id === me(s).seat) - Number(a.id === me(s).seat) || Number(!!a.lord) - Number(!!b.lord) || a.name.localeCompare(b.name));
 /** What this world builds next, if it is left to itself. */
-function nextText(s: State, y: Sys): string {
+export function nextText(s: State, y: Sys): string {
   if (y.job) return `Building: ${nameOf(y, y.job.kind, levelOf(y, y.job.kind) + 1)}, ${Math.ceil(y.job.left)} days`;
   if (y.queue) return `In line: ${nameOf(y, y.queue[0].kind, levelOf(y, y.queue[0].kind) + 1)}, waits for money`;
   const k = nextStep(s, y, purpose(s, y));
   return k ? `Next: ${nameOf(y, k, levelOf(y, k) + 1)}, ${buildCost(y, k).alloy} alloy` : 'Built up as far as it goes';
 }
 const selfRow = (s: State, y: Sys) => { const on = selfBuilt(s, y); return `<div class="check top ${on ? 'on' : ''}" data-act="selfBuild" data-a="${y.id}"${tip(`For this world only. It leaves ${RESERVE} alloy in the store. The switch for all of them at once is on the map, under Auto build.`)}><i></i><div class="grow">Build up this world by itself<small>${on ? nextText(s, y) : 'Only what you choose yourself.'}</small></div></div>`; };
-/** The list on the Station screen: every world, what it is, and its own switch. */
-export function worldRows(s: State): string {
-  return `<p class="soft wrap">Each world has its own buildings and its own switch. Rooms, crews and haulers are at your home, ${esc(s.systems[me(s).seat].name)}.</p>${myWorlds(s).map(y => {
-    const on = selfBuilt(s, y), lord = s.chars[y.lord], what = PLAN[purpose(s, y)].name.replace(' world', '');
-    return `<div class="item lines" data-act="enter" data-a="${y.id}"><div class="grow"><b>${esc(y.name)}</b><small>${y.id === me(s).seat ? 'Home. ' : ''}${richText(y)} · ${used(y)}/${sites(s, y)} slots${lord ? ` · ${esc(lord.name)} governs` : on ? ` · ${what}. ${nextText(s, y)}` : ''}</small>${strip(s, y)}</div>${lord || y.occ ? '' : btn(on ? 'Auto' : 'By hand', 'selfBuild', y.id, { cls: `mini ${on ? 'on' : ''}`, tip: on ? 'It builds itself up. Click to do it by hand.' : 'Click to let it build itself up.' })}</div>`;
-  }).join('')}`;
-}
-
 /** What each neighbour would pay to take this world with everything they have. */
 function forecast(s: State, y: Sys): string {
   const ours = y.owner > 0 && crown(s, y.owner) === s.player, who = ours ? neighbours(s, y.owner).map(id => s.realms[id]).filter(r => r.id !== s.player && !allied(s, r.id, s.player)) : [me(s)];
@@ -89,6 +82,7 @@ export function planetRight(s: State): string {
   if (mine && !gate(y)) h += cut.length ? `<div class="alert info" style="cursor:default">Chokepoint: with a gate here, ${esc(s.realms[shield(s, s.player, y.id).foe]?.name ?? 'your neighbours')} would have to break it or go a long way round to reach ${cut.length} of your worlds. ${esc(cut.slice(0, 5).map(i => s.systems[i].name).join(', '))}${cut.length > 5 ? '...' : ''}</div>` : '<small>A gate here protects this world, but the way around it is short.</small>';
   const guns = s.systems.find(g => g !== y && gate(g) && crown(s, g.owner) === crown(s, y.owner) && jumps(s, g.id, y.id) <= zoneOf(g));
   if (guns) h += `<div class="alert info" style="cursor:default">Under the guns of ${esc(guns.name)}. Enemies cannot take this world before that fortress is broken.</div>`;
+  if ((y.unrest ?? 0) >= 1) h += `<div class="kv wrap"${tip(settling(s, y).map(x => `<div class="why"><span>${esc(x.text)}</span><b class="${tone(x.v)}">${signed(x.v, 1)}</b></div>`).join('') + '<div class="why">Points that go away in ten days</div>')}><span>Unrest</span><b class="${y.unrest! > 40 ? 'bad' : 'warn'}">${n0(y.unrest!)}, quiet in ${settleYears(s, y).toFixed(1)} years</b></div>${meter(y.unrest!, 100, y.unrest! > 40 ? 'low' : 'mid')}<small>It yields ${n0(y.unrest! / 1.3)}% less.${y.unrest! > 40 ? ' With a thin garrison and no fleet near, it may rise.' : ''}</small>`;
   h += forecast(s, y);
   if (serves(s, y.owner, s.player)) return `${h}<h3>Who runs it</h3>${vassalRow(s, s.realms[y.owner])}<div class="row wrap">${btn('Loyalty and oath', 'realm', y.owner, { cls: 'primary' })}</div>`;
   if (!mine) {
@@ -96,7 +90,7 @@ export function planetRight(s: State): string {
     return `${h}${f ? `<div class="kv"><span>${esc(f.name)} alone <small class="dim">${n0(fleetPower(s, f))}</small></span>${siegeText(siegeForecast(y, fleetPower(s, f)), false)}</div>` : ''}`;
   }
   h += '<h3>Who runs it</h3>';
-  if (seat) h += `<p class="soft">Your home. ${btn('Go aboard the station', 'screen', 'station', { cls: 'mini' })}</p>`;
+  if (seat) h += '<p class="soft">Your home, and you run it yourself. It has more room on the ground than any other world.</p>';
   else if (lord && l) {
     const v = loyalty(s, r, lord.id), no = freeBlock(s, lord.id);
     h += `<div class="item" data-act="who" data-a="${lord.id}">${charFace(s, lord, 44)}<div class="grow"><b>${esc(fullName(s, lord))}</b><small>${STYLE[y.plan || styleOf(lord)]}. Saved ${n0(l.purse ?? 0)} alloy.</small></div><b class="${tone(v)}">${signed(v)}</b></div>

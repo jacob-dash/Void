@@ -3,7 +3,7 @@
 // `view` returns null when the moment has passed (the person died, peace came).
 
 import {
-  POSTS, YEAR, adult, age, alive, allied, chance, clamp, enemiesOf, fullName, has, held, hostile, isLord, log, me, neighbours, pick, realmPower, ruler, serves, seatOf, seated,
+  POSTS, YEAR, adult, age, alive, allied, chance, clamp, enemiesOf, fullName, has, held, hostile, isLord, log, me, neighbours, pick, realmPower, ruler, serves, seatOf, seated, vassals,
   type Char, type Ev, type Post, type Realm, type Skill, type State,
 } from './core.ts';
 import {
@@ -12,9 +12,10 @@ import {
 import { FORT, FORT_MAX, buildBlock, buildCost, startBuild } from './worlds.ts';
 import { fronts } from './fronts.ts';
 import { kill, loyaltyReasons, marry, memNow, newMinorDyn, makeChar, opinion, remember, single } from './people.ts';
-import { aboard, mood, newResident, stationThought } from './station.ts';
+import { TRADES, aboard, mood, newResident, stationThought } from './station.ts';
+import { RANKS } from './asks.ts';
 import { hostage, joinWar, makePeace, release, secede, startWar, termCost, type Terms } from './war.ts';
-import { defect, rebels, satisfy } from './politics.ts';
+import { callBanners, defect, rebels, satisfy } from './politics.ts';
 import { CHARTER_YEARS, blocName, blocRatio, grantCharter, riseUp, splitBloc, splitCost } from './compact.ts';
 import { TREATY, setToll } from './trade.ts';
 import { pactBlock } from './pacts.ts';
@@ -22,7 +23,7 @@ import { moveTo } from './claims.ts';
 import { dropDeals, signTrade, tradeOffer } from './deals.ts';
 import { WISH, breakAway, easeOath, letGo, oathReasons, unbind, type Wish } from './vassals.ts';
 
-export interface Opt { label: string; hint?: string; off?: string; go: () => void }
+export interface Opt { label: string; hint?: string; off?: string; /** Where the choice leads. */ screen?: string; go: () => void }
 export interface View { title: string; text: string; faces: number[]; /** Residents to show beside them. */ folk?: number[]; opts: Opt[]; tone?: 'war' | 'family' | 'station' | 'court'; screen?: string }
 type Maker = (s: State, d: Ev['d']) => View | null;
 
@@ -104,6 +105,57 @@ export const EVENTS: Record<string, Maker> = {
       ],
     };
   },
+  /** A war of yours that you did not start alone: who, why, how strong, and what now. */
+  warNews(s, d) {
+    const w = s.wars.find(x => x.id === id(d, 'war')), side = w && (w.att.includes(s.player) ? 1 : w.def.includes(s.player) ? -1 : 0);
+    if (!w || !side) return null;
+    const [us, foes] = side === 1 ? [w.att, w.def] : [w.def, w.att], came = s.realms[id(d, 'who')], lead = came?.alive && foes.includes(came.id) ? came : s.realms[foes[0]];
+    const power = (l: number[]) => Math.round(l.reduce((n, x) => n + realmPower(s, x), 0)), a = power(us), b = power(foes), g = w.goal, r = me(s), names = (l: number[]) => crowd(l.map(x => s.realms[x].name));
+    const why = side === 1 ? '' : g.kind === 'claim' ? `They want ${s.systems[g.sys].name}.` : g.kind === 'fealty' ? 'They want you on your knees.' : g.kind === 'throne' ? `They want ${s.chars[g.who]?.name ?? 'somebody else'} in your chair.` : g.kind === 'freedom' ? 'They want to be free of you.' : g.kind === 'league' ? 'They came together to cut you down to size.' : `They want blood for ${s.chars[g.who]?.name ?? 'their dead'}.`;
+    const own = us.filter(x => x !== s.player), guard = Object.keys(r.lords).reduce((n, k) => n + r.lords[Number(k)].guard, 0), out = s.fleets.some(f => f.realm === r.id && f.levy), at = g.kind === 'claim' && s.systems[g.sys].owner === s.player ? g.sys : fronts(s, r.id).find(f => foes.includes(f.foe))?.key ?? r.seat;
+    return {
+      title: came ? `${came.name} enters the war` : side === -1 ? `${lead.name} declares war` : 'They are not alone', tone: 'war', faces: [lead.ruler, ...foes.filter(x => x !== lead.id).slice(0, 2).map(x => s.realms[x].ruler)],
+      text: `${came ? `${came.name} joins against you.` : side === -1 ? `${N(s, ruler(s, lead))} is at war with ${us[0] === s.player ? 'you' : `${s.realms[us[0]].name}, and so with you`}.` : `${names(foes.slice(1))} stand${foes.length === 2 ? 's' : ''} by ${s.realms[foes[0]].name}.`} ${why} Against you: ${names(foes)}, ${b} strength together. On your side: ${own.length ? `you and ${names(own)}` : 'you alone'}, ${a}.`,
+      opts: [
+        { label: 'To the front', hint: `Shows ${s.systems[at].name} on the map.`, screen: `map:${at}`, go: () => {} },
+        { label: 'Call the banners', hint: out ? 'They are in the field already.' : `Your governors bring up to ${Math.round(guard)} strength, if they like you enough.`, off: out ? 'Already called' : guard < 110 ? 'Your governors have no guard to speak of' : '', screen: `map:${at}`, go: () => { callBanners(s, r); } },
+        { label: 'Carry on', hint: 'Your fleets on guard answer attacks near their posts by themselves.', go: () => {} },
+      ],
+    };
+  },
+  warOver(s, d) {
+    const a = s.realms[id(d, 'a')], b = s.realms[id(d, 'b')];
+    if (!a || !b) return null;
+    return { title: 'The war is over', tone: 'court', faces: [a.ruler, b.ruler].filter(x => s.chars[x]), text: `${a.name} and ${b.name} have signed a peace, and it ends the war for you too. ${d.got ? `${a.name} gains ${d.got}.` : 'Nothing has changed hands.'}`, opts: [{ label: 'Bring the fleets home', go: () => {} }] };
+  },
+  /** The governor who stood behind a rising that failed. */
+  backer(s, d) {
+    const c = s.chars[id(d, 'who')], r = me(s), y = s.systems[id(d, 'sys')];
+    if (!alive(c) || !r.lords[c.id]) return null;
+    const strip = () => { for (const q of s.systems) if (q.lord === c.id) q.lord = 0; delete r.lords[c.id]; };
+    return {
+      title: `${c.name} stood behind it`, tone: 'court', faces: [c.id, boss(s).id],
+      text: `The rebels at ${y.name} flew nobody's colours, but their orders came from ${N(s, c)}, your own governor. The guard is gone, and ${they(c)} waits for your word.`,
+      opts: [
+        { label: 'Forgive', hint: `${c.name} keeps ${their(c)} lands and owes you ${their(c)} life. Others take note of that too.`, go: () => { remember(s, c, boss(s), 35, 'Forgave me when I rose against them', 15); for (const k in r.lords) if (Number(k) !== c.id) remember(s, s.chars[k], boss(s), 5, 'Shows mercy', 5); } },
+        { label: `Take ${their(c)} lands`, hint: 'You rule them yourself again. The other governors understand.', go: () => { strip(); remember(s, c, boss(s), -30, 'Took my lands', 15); } },
+        { label: `Lock ${them(c)} up`, hint: `No lands, no ships, no ${c.name}. The others are frightened: plots against you drop.`, go: () => { strip(); c.heldBy = s.player; for (const k in r.lords) { r.lords[k].plot = Math.max(0, r.lords[k].plot - 20); remember(s, s.chars[k], boss(s), -6, `Jailed ${c.name}`, 6); } } },
+      ],
+    };
+  },
+  rank(s, d) {
+    const n = id(d, 'n'), r = me(s), q = RANKS[n], next = RANKS[n + 1], lords = Object.keys(r.lords).map(Number);
+    if (!q) return null;
+    return {
+      title: `${r.name} is a ${q.name.toLowerCase()} now`, tone: 'court', faces: [boss(s).id],
+      text: `Envoys who used to send letters come in person. You can rule one more world yourself and keep an eye on one more governor.${next ? ` The next step, ${next.name.toLowerCase()}, is at ${next.at} worlds, with your vassals' worlds counting three quarters.` : ''} How do you mark the day?`,
+      opts: [
+        { label: 'Games on every world', hint: '-25 unrest everywhere, and your people love it.', go: () => { for (const y of s.systems) if (y.owner === r.id && y.unrest) y.unrest = Math.max(0, y.unrest - 25); stationThought(s, 14, 'The games were something', 200); } },
+        { label: 'Honours for your governors and vassals', hint: 'Everyone sworn to you thinks 14 better of you, and plots slow down.', go: () => { for (const k of lords) { remember(s, s.chars[k], boss(s), 14, 'Honoured me before everyone', 10); r.lords[k].plot = Math.max(0, r.lords[k].plot - 20); } for (const v of vassals(s, r.id)) { remember(s, ruler(s, v), boss(s), 14, 'Honoured me before everyone', 10); v.oath!.plot = Math.max(0, v.oath!.plot - 20); } } },
+        { label: 'Fill the yards', hint: `+${120 + 40 * n} alloy and +${100 + 30 * n} credits.`, go: () => { r.alloy += 120 + 40 * n; r.credits += 100 + 30 * n; } },
+      ],
+    };
+  },
   // ---- After battles ---------------------------------------------------------------
   captive(s, d) {
     const c = s.chars[id(d, 'who')];
@@ -168,7 +220,7 @@ export const EVENTS: Record<string, Maker> = {
     return {
       title: even ? 'An end to it' : `Terms from ${r.name}`, tone: 'court', faces: [r.ruler, boss(s).id],
       text: even ? `${N(s, ruler(s, r))} proposes that everyone simply goes home. Neither of you has won, and both of you are paying for it.`
-        : `${N(s, ruler(s, r))} thinks this war is won and offers to stop. The price: ${list.join(', ')}. Your home station is not on the list.`,
+        : `${N(s, ruler(s, r))} thinks this war is won and offers to stop. The price: ${list.join(', ')}. Your home world is not on the list.`,
       opts: [
         { label: even ? 'Agree' : 'Accept the terms', hint: even ? 'The war ends with nothing changed.' : 'The war ends today.', go: () => makePeace(s, w, r.id, s.player, t) },
         { label: 'Fight on', hint: 'You can still turn this around.', go: () => {} },
@@ -341,11 +393,11 @@ export const EVENTS: Record<string, Maker> = {
     const bad = c.mem.find(m => m.dyn === me(s).dyn && m.v < 0);
     return {
       title: `${c.name} takes the chair`, tone: 'court', faces: [c.id, boss(s).id],
-      text: `The old head of ${r.name} is dead. ${N(s, c)}, ${age(s, c)}, inherits the station, the fleet${bad ? `, and the family story about you: "${bad.text.replace('Family: ', '')}."` : '.'} This may be the moment to change how that story ends.`,
+      text: `The old head of ${r.name} is dead. ${N(s, c)}, ${age(s, c)}, inherits the chair, the fleet${bad ? `, and the family story about you: "${bad.text.replace('Family: ', '')}."` : '.'} This may be the moment to change how that story ends.`,
       opts: [
         { label: 'Go to the funeral', hint: `${c.name} will remember that you came.`, go: () => { remember(s, c, boss(s), 30, 'Stood beside me at the funeral', 20, true); } },
         { label: 'Send wine and condolences', hint: '-20 credits. Polite.', off: me(s).credits < 20 ? 'You cannot afford it' : '', go: () => { me(s).credits -= 20; remember(s, c, boss(s), 12, 'Sent condolences', 8); } },
-        { label: 'Drink to it', hint: 'Your station enjoys the evening. Word gets out.', go: () => { stationThought(s, 8, 'Drank to a dead enemy', 60); remember(s, c, boss(s), -18, 'Celebrated the funeral', 15, true); } },
+        { label: 'Drink to it', hint: 'Your people enjoy the evening. Word gets out.', go: () => { stationThought(s, 8, 'Drank to a dead enemy', 60); remember(s, c, boss(s), -18, 'Celebrated the funeral', 15, true); } },
       ],
     };
   },
@@ -357,9 +409,9 @@ export const EVENTS: Record<string, Maker> = {
     const m = s.chars[c.mother], f = s.chars[c.father];
     return {
       title: `A ${c.fem ? 'daughter' : 'son'}`, tone: 'family', faces: [c.id, m.id, f.id],
-      text: `${m.name} and ${f.name} have a ${c.fem ? 'girl' : 'boy'}. ${cap(they(c))} is named ${c.name}, and the whole station finds a reason to walk past the Great Hall.`,
+      text: `${m.name} and ${f.name} have a ${c.fem ? 'girl' : 'boy'}. ${cap(they(c))} is named ${c.name}, and the whole house finds a reason to walk past the Great Hall.`,
       opts: [
-        { label: 'Hold a feast', hint: '-30 credits. The station remembers a good night.', off: me(s).credits < 30 ? 'You cannot afford it' : '', go: () => { me(s).credits -= 30; stationThought(s, 12, `The feast for ${c.name}`, 100); } },
+        { label: 'Hold a feast', hint: '-30 credits. Everybody remembers a good night.', off: me(s).credits < 30 ? 'You cannot afford it' : '', go: () => { me(s).credits -= 30; stationThought(s, 12, `The feast for ${c.name}`, 100); } },
         { label: 'Keep it in the family', go: () => { for (const p of [m, f]) if (p.id !== boss(s).id) remember(s, p, boss(s), 6, `The quiet days after ${c.name} was born`, 10); } },
       ],
     };
@@ -416,9 +468,9 @@ export const EVENTS: Record<string, Maker> = {
     if (!alive(c) || !p || c.spouse || c.realm !== s.player) return null;
     return {
       title: 'Below decks', tone: 'family', faces: [c.id], folk: [p.id],
-      text: `Your ${link(s, boss(s), c)} ${c.name} has been seen three nights running in the Commons with ${p.name}, who works ${p.job ? 'a shift like everyone else' : 'odd jobs around the docks'}. ${cap(they(c))} says it is serious.`,
+      text: `Your ${link(s, boss(s), c)} ${c.name} has been seen three nights running in the Commons with ${p.name}, ${TRADES[p.knack]?.toLowerCase() ?? 'dockhand'} at ${s.systems[p.at]?.name ?? 'the docks'}. ${cap(they(c))} says it is serious.`,
       opts: [
-        { label: 'Bless it', hint: `They marry. No alliance, but ${c.name} is happy and the station loves it.`, go: () => {
+        { label: 'Bless it', hint: `They marry. No alliance, but ${c.name} is happy and your people love it.`, go: () => {
           const n = makeChar(s, { dyn: newMinorDyn(s), realm: s.player, name: p.name, fem: !c.fem, born: p.born, genes: p.genes.slice() });
           s.station.people = s.station.people.filter(x => x !== p);
           for (const o of s.station.people) { if (o.love === p.id) o.love = 0; if (o.friend === p.id) o.friend = 0; if (o.rival === p.id) o.rival = 0; }
@@ -439,7 +491,7 @@ export const EVENTS: Record<string, Maker> = {
       title: `${dead.name} is dead`, tone: 'family', faces: [c.id, dead.id],
       text: `${N(s, dead)} ${dead.cause}, aged ${age(s, dead)}. You are ${N(s, c)} now, ${age(s, c)} years old. The old memories came with the chair, at half their weight.${lords ? ` ${lords} lord${lords > 1 ? 's are' : ' is'} deciding what to make of you.` : ''}`,
       opts: [
-        { label: 'Swear to finish what they began', hint: '+10 renown. The station takes heart.', go: () => { me(s).renown += 10; stationThought(s, 8, 'A new hand on the chair', 100); } },
+        { label: 'Swear to finish what they began', hint: '+10 renown. Your people take heart.', go: () => { me(s).renown += 10; stationThought(s, 8, 'A new hand on the chair', 100); } },
         { label: 'Make your own peace with everyone', hint: 'Every ruler and lord thinks a little better of you.', go: () => {
           for (const r of Object.values(s.realms)) if (r.alive && !r.reaver && r.id !== s.player) remember(s, ruler(s, r), c, 12, 'Began with open hands', 6);
           for (const k in me(s).lords) { remember(s, s.chars[k], c, 14, 'Began with open hands', 8); me(s).lords[k].plot *= 0.6; }
@@ -617,7 +669,7 @@ export const EVENTS: Record<string, Maker> = {
       title: 'Lights in the dark', tone: 'station', faces: [],
       text: `A hauler with no transponder is drifting toward the dock. ${n} people aboard, running from ${d.from}. They have nothing with them and nowhere else to go.`,
       opts: [
-        { label: 'Open the dock', hint: `+${n} residents, whether or not there are beds.`, go: () => { for (let i = 0; i < n; i++) newResident(s).thoughts.push({ v: 15, text: 'Somebody let us in', until: s.day + 200 }); log(s, 'station', `${n} refugees come aboard.`, true); } },
+        { label: 'Open the dock', hint: `+${n} residents, whether or not there are homes for them.`, go: () => { for (let i = 0; i < n; i++) newResident(s).thoughts.push({ v: 15, text: 'Somebody let us in', until: s.day + 200 }); log(s, 'station', `${n} refugees come aboard.`, true); } },
         { label: 'Feed them and point the way', hint: '-15 food.', go: () => { me(s).food = Math.max(0, me(s).food - 15); } },
         { label: 'Turn them away', hint: 'Your people watched the lights go.', go: () => stationThought(s, -9, 'We turned people away', 100) },
       ],
@@ -628,7 +680,7 @@ export const EVENTS: Record<string, Maker> = {
     if (!a || !b || a.fleet || b.fleet) return null;
     return {
       title: 'Blood in the Commons', tone: 'station', faces: [], folk: [a.id, b.id],
-      text: `${a.name} and ${b.name} have hated each other for months, and tonight there was a wrench involved. Both will live. Half the station has picked a side.`,
+      text: `${a.name} and ${b.name} have hated each other for months, and tonight there was a wrench involved. Both will live. Half the town has picked a side.`,
       opts: [
         { label: `Back ${a.name}`, hint: `${a.name} is grateful for a year. ${b.name} sulks for one.`, go: () => { b.thoughts.push({ v: -22, text: 'Blamed for the fight', until: s.day + YEAR }); a.thoughts.push({ v: 12, text: 'They took my side', until: s.day + YEAR }); } },
         { label: `Back ${b.name}`, hint: `${b.name} is grateful for a year. ${a.name} sulks for one.`, go: () => { a.thoughts.push({ v: -22, text: 'Blamed for the fight', until: s.day + YEAR }); b.thoughts.push({ v: 12, text: 'They took my side', until: s.day + YEAR }); } },
@@ -733,7 +785,7 @@ export function storyTick(s: State): void {
     if (y) add('refugees', 2, { n: 2 + Math.floor(clamp(realmPower(s, p.id) / 800, 0, 3)), from: y.name }, 8 * YEAR);
   }
   const feud = aboard(s).find(q => q.rival && aboard(s).some(o => o.id === q.rival));
-  if (feud && !s.station.mods.some(m => m.kind === 'guard')) add('brawl', 1, { a: feud.id, b: feud.rival }, 9 * YEAR);
+  if (feud && !s.systems.some(y => y.owner === p.id && y.extra?.includes('watch'))) add('brawl', 1, { a: feud.id, b: feud.rival }, 9 * YEAR);
 
   if (!list.length) return;
   let t = list.reduce((n, x) => n + x.w, 0) * Math.abs(Math.sin(s.day * 12.9898 + s.rng * 1e-6));
