@@ -7,7 +7,7 @@ import { claims, warBlock } from '../dynasty/actions.ts';
 import { choose, viewEvent } from '../dynasty/events.ts';
 import { opinion, sum } from '../dynasty/people.ts';
 import { declare, pickTerms, warGoal } from '../dynasty/politics.ts';
-import { canKneel, favour, goalText, makePeace, noTerms, peaceReasons, sideOf, sideShips, termCost, wardFrom, withdraw, type Report, type Terms } from '../dynasty/war.ts';
+import { canKneel, crossfire, favour, goalText, makePeace, noTerms, peaceReasons, sideOf, sideShips, termCost, wardFrom, withdraw, type Report, type Terms } from '../dynasty/war.ts';
 import { sidePower } from '../battle/setup.ts';
 import type { SideInfo } from '../battle/ui/hud.ts';
 import { G, acts, btn, close, esc, fig, fleetList, meter, n0, open, realmDot, signed, toast, tone, whyList } from './ctx.ts';
@@ -105,7 +105,7 @@ export function odds(p: Pending): string {
 export function battleModal(s: State, p: Pending): string {
   const y = s.systems[p.sys], side = (d: Side) => {
     const i = sideInfo(s, d, 72), k = sidePower(s, d);
-    return `<div><div class="head">${i.face}<div class="grow"><b>${realmDot(s.realms[d.realm])}</b><br><small>${esc(i.name)}${i.note ? `, ${i.note}` : ''}</small></div></div>${fleetList(sideShips(s, d))}<div class="kv" style="border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>Fighting strength</span><b>${n0(d.power)}</b></div><small class="${k < 0.8 ? 'bad' : ''}">${signed((k - 1) * 100)}% from commander, supply and defences</small></div>`;
+    return `<div><div class="head">${i.face}<div class="grow"><b>${realmDot(s.realms[d.realm])}</b><br><small>${esc(i.name)}${i.note ? `, ${i.note}` : ''}</small></div></div>${fleetList(sideShips(s, d))}${d.help.map(h => { const f = s.fleets.find(x => x.id === h.id); return f ? `<small class="ok" style="display:block">${esc(f.name)} comes in from ${s.systems[h.sys].name}</small>` : ''; }).join('')}${d.help.length ? `<small style="display:block">Crossfire +${n0(crossfire(d) * 100)}%</small>` : ''}<div class="kv" style="border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span>Fighting strength</span><b>${n0(d.power)}</b></div><small class="${k < 0.8 ? 'bad' : ''}">${signed((k - 1) * 100)}% from commander, crews, supply and position</small></div>`;
   };
   return `<div class="modal wide"><h2>Battle at ${y.name}</h2><p>${odds(p)}</p><div class="versus">${side(p.a)}${side(p.b)}</div>
   <button class="opt" data-act="fight"><b>Command the battle</b><small>You take the fleet yourself. Two or three minutes, less at higher speed.</small></button>
@@ -121,6 +121,7 @@ export function reportModal(s: State, a: After): void {
   open(() => `<h2>${r.won ? 'Victory' : 'Defeat'} at ${s.systems[r.sys].name}</h2>
     <div class="versus wrap">${[0, 1].map(k => `<div><b>${realmDot(k ? foe : me(s))}</b><div class="kv wrap"><span>${r.after[k]} of ${r.before[k]} ships left</span></div>${meter(r.after[k], Math.max(1, r.before[k]))}</div>`).join('')}</div>
     ${r.fate.length ? `<h3>People</h3><div class="faces">${r.fate.map(f => fig(s, s.chars[f.who], f.what, 80)).join('')}</div>` : ''}
+    ${r.cover ? `<p>${esc(r.cover)} covered ${r.won ? 'their' : 'your'} retreat: ${r.saved} ships got away that would have been lost.</p>` : r.won ? '' : '<p>No other fleet of yours was within two jumps to cover the retreat, so the stragglers were run down.</p>'}
     ${a.lost.length ? `<p>${esc(a.lost.join(', '))} from your station did not come home. Their friends will take it hard.</p>` : ''}
     ${r.loot ? `<p>Your crews strip the wrecks: ${r.loot} credits and ${Math.round(r.loot * 0.4)} alloy.</p>` : ''}
     ${w ? `<p>The war with ${esc(foe.name)} now stands at <b class="${tone(v)}">${signed(v)}</b> (${signed(r.won ? r.score : -r.score)} from this battle). ${r.won ? `${esc(ruler(s, foe).name)} thinks of you at ${signed(opinion(s, ruler(s, foe), ruler(s, me(s))))}.` : 'Your survivors are falling back.'}</p>` : foe.reaver && r.won && s.systems[r.sys].owner !== s.player ? '<p>Hold the system for 6 days to claim it.</p>' : ''}

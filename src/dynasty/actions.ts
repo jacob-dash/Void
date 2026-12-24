@@ -3,7 +3,7 @@
 
 import {
   YEAR, allied, clamp, enemiesOf, fullName, has, held, hostile, isLord, isRuler, log, me, near, realmPower, ruler,
-  type Char, type Fleet, type Realm, type State,
+  POSTS, seatOf, seated, type Char, type Fleet, type Post, type Realm, type State,
 } from './core.ts';
 import { BASTION, DEPOT, HAULER, WORKS } from './economy.ts';
 import { bestCommander, makeFleet } from './gen.ts';
@@ -261,13 +261,19 @@ export function scrapModule(s: State, id: number): string {
 
 // ---- Council and fleets -------------------------------------------------------------------
 
-export const COUNCIL = 3;
-export const councillors = (s: State) => Object.values(s.chars).filter(c => !c.died && c.council && c.realm === s.player);
-export function seat(s: State, c: Char, on: boolean): void {
-  const boss = ruler(s, me(s));
-  c.council = on;
-  remember(s, c, boss, on ? 8 : -22, on ? 'Gave me a voice' : 'Threw me off the council', on ? 8 : 10);
-  log(s, 'realm', on ? `${fullName(s, c)} takes a seat on your council.` : `${fullName(s, c)} loses their seat on your council.`, true);
+export const POST_IDS = Object.keys(POSTS) as Post[];
+/** Empty seats, the one this person is best at first. */
+export const freeSeats = (s: State, r: Realm, c: Char) => POST_IDS.filter(p => !seated(s, r, p)).sort((a, b) => c.skills[POSTS[b].skill] - c.skills[POSTS[a].skill]);
+/** Put someone in a council seat (id 0 empties it). Whoever is moved out remembers it. */
+export function seat(s: State, r: Realm, p: Post, id: number): void {
+  const boss = ruler(s, r), old = seated(s, r, p), c = s.chars[id], mine = r.id === s.player;
+  if (old && old.id === id) return;
+  const from = c ? seatOf(r, id) : '';
+  if (from) r.council[from] = 0;
+  r.council[p] = c ? id : 0;
+  if (old) { remember(s, old, boss, -22, `Took the ${POSTS[p].name}'s seat from me`, 10); if (c) remember(s, old, c, -16, 'Sits in my old seat', 10); }
+  if (c && !from) remember(s, c, boss, 8, 'Gave me a voice', 8);
+  if (mine) log(s, 'realm', c ? `${fullName(s, c)} is your ${POSTS[p].name}${old ? `, in place of ${old.name}` : ''}.` : `${old ? fullName(s, old) : 'Nobody'} is no longer your ${POSTS[p].name}.`, true);
 }
 export function command(s: State, f: Fleet, id: number): void {
   for (const o of s.fleets) if (o.cmd === id) o.cmd = 0;
@@ -283,9 +289,17 @@ export function split(s: State, f: Fleet, take: number[]): Fleet | null {
     if (!k) return;
     const ships = f.ships[c] * (k / f.wings[c]);
     f.wings[c] -= k; f.ships[c] -= ships; g.wings[c] += k; g.ships[c] += ships;
-    for (const p of s.station.people.filter(q => q.fleet === f.id && q.cls === c).slice(0, k)) p.fleet = g.id;
+    if (f.realm === s.player) for (const p of s.station.people.filter(q => q.fleet === f.id && q.cls === c).slice(0, k)) p.fleet = g.id;
   });
   g.supply = store * (n / total); f.supply = store - g.supply;
-  g.cmd = bestCommander(s, me(s))?.id ?? 0;
+  g.worn = f.worn;
+  g.cmd = bestCommander(s, s.realms[f.realm])?.id ?? 0;
   return g;
+}
+/** Half of everything goes to a new fleet. */
+export function halve(s: State, f: Fleet): Fleet | null {
+  let flip = 0;
+  const take = f.wings.map(w => (w % 2 ? (w + (flip++ % 2 ? 1 : -1)) / 2 : w / 2));
+  if (!take.some(Boolean)) take[f.wings.findIndex(w => w > 0)] = 1;
+  return split(s, f, take);
 }

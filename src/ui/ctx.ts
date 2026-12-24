@@ -5,7 +5,7 @@ import { sum, type Reason } from '../dynasty/people.ts';
 import type { Offer } from '../dynasty/actions.ts';
 import { charFace } from './portrait.ts';
 
-export type Screen = 'map' | 'station' | 'court' | 'log';
+export type Screen = 'map' | 'station' | 'court' | 'world' | 'log';
 export interface Modal { html: () => string; cls?: string; /** Escape and outside clicks close it. */ free?: boolean }
 export const G = {
   s: null as unknown as State,
@@ -14,11 +14,16 @@ export const G = {
   speed: 0,
   last: 1,
   sys: -1,
+  /** System the map should bring into view (-1 = none). */
+  look: -1,
   fleet: 0,
   mod: 0,
   res: 0,
   who: 0,
+  /** Diplomacy: the house and the person being looked at. */
   realm: 0,
+  them: 0,
+  near: 'near' as 'near' | 'tied' | 'all',
   tab: 'rooms' as 'rooms' | 'ships' | 'people',
   mine: true,
   modal: null as Modal | null,

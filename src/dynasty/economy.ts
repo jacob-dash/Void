@@ -3,11 +3,12 @@
 // distance is what limits a realm.
 
 import {
-  JUMP, WING_COST, WING_SIZE, YEAR, alloyCost, allied, clamp, creditCost, direct, enemiesOf, hostile, log, near, points, route,
-  shipCount, strain, supplyCap, wingCount,
+  JUMP, WING_COST, WING_SIZE, YEAR, alloyCost, allied, clamp, creditCost, direct, enemiesOf, hostile, jumps, log, near, points, route,
+  seated, shipCount, strain, supplyCap, wingCount,
   type Convoy, type Fleet, type Good, type Realm, type State, type Sys,
 } from './core.ts';
 import { bestCommander, makeFleet } from './gen.ts';
+export { jumps };
 import { doneMods, output } from './station.ts';
 
 export const VALUE: Record<Good, number> = { food: 0.8, ore: 0.9, fuel: 1, trade: 1.7 };
@@ -31,6 +32,8 @@ export const HAULER = { alloy: 20, credits: 15 };
 export const WORKS = { alloy: 35, credits: 30, max: 3 };
 export const DEPOT = { alloy: 40, credits: 20 };
 export const BASTION = { alloy: 50, credits: 20, max: 3 };
+/** An outpost on an unclaimed system. */
+export const CLAIM = { alloy: 30, credits: 15 };
 export const TAX = [0.2, 0.38, 0.58];
 
 export function yieldOf(s: State, y: Sys): number {
@@ -46,7 +49,6 @@ function freightCost(s: State, r: number): (id: number) => number {
   for (const f of s.fleets) if (!f.path.length && f.realm !== r && hostile(s, f.realm, r)) danger.add(f.sys);
   return id => (danger.has(id) ? 7 : s.systems[id].owner === r ? 1 : 1.3);
 }
-export const jumps = (s: State, a: number, b: number) => route(s, a, b)?.length ?? 99;
 
 /** Haulers needed to bring everything home. */
 export function haulersNeeded(s: State, r: Realm): number {
@@ -107,7 +109,9 @@ export function economyTick(s: State): void {
     if (!r.alive || r.reaver) continue;
     const besieged = s.systems[r.seat].occ > 0;
     let wings = 0;
-    for (const f of s.fleets) if (f.realm === r.id && !f.levy) wings += wingCount(f);
+    let pts = 0;
+    for (const f of s.fleets) if (f.realm === r.id && !f.levy) { wings += wingCount(f); pts += points(f.ships); }
+    r.peak = Math.max(pts, r.peak * 0.9995);
     r.credits += 0.7 - wings * 0.055 - r.haulers * 0.03;
     r.weary = clamp(r.weary - (enemiesOf(s, r.id).length ? 0.01 : 0.12), 0, 100);
     if (r.id === s.player) {
@@ -259,6 +263,8 @@ function supplyTick(s: State): void {
     const r = s.realms[f.realm];
     if (r.reaver) { f.supply = supplyCap(f); continue; }
     f.supply = clamp(f.supply - appetite(s, f), 0, supplyCap(f));
+    // Crews rest best at a base, and hardly at all in enemy space.
+    if (f.worn > 0) f.worn = Math.max(0, f.worn - (f.path.length ? 0.002 : f.sys === r.seat || depotFor(s, f) ? 0.014 : atHome(s, f) ? 0.008 : 0.003) * (1 + 0.06 * (seated(s, r, 'marshal')?.skills.command ?? 0)));
     const need = supplyCap(f) - f.supply;
     if (need > 1 && !f.path.length) {
       if (f.sys === r.seat && !s.systems[r.seat].occ) f.supply += drawSupply(r, Math.min(need, wingCount(f)));
@@ -357,7 +363,15 @@ export function moveTick(s: State): void {
 
 // ---- Shipyards --------------------------------------------------------------
 
-export const yardSpeed = (s: State, r: Realm) => (r.id === s.player ? output(s).yard : 1 + direct(s, r.id).length * 0.15);
+/** At war with less than half the fleet you had: the yards drop everything else. Wings cost 40% less and build twice as fast. */
+export function emergency(s: State, r: Realm): boolean {
+  if (r.peak < 500 || !enemiesOf(s, r.id).length) return false;
+  let pts = 0;
+  for (const f of s.fleets) if (f.realm === r.id && !f.levy) pts += points(f.ships);
+  return pts < r.peak * 0.5;
+}
+export const wingPrice = (s: State, r: Realm, cls: number) => { const k = emergency(s, r) ? 0.6 : 1; return { alloy: Math.round(alloyCost(cls) * k), credits: Math.round(creditCost(cls) * k) }; };
+export const yardSpeed = (s: State, r: Realm) => (r.id === s.player ? output(s).yard : 1 + direct(s, r.id).length * 0.15) * (emergency(s, r) ? 2 : 1);
 export const buildDays = (cls: number) => WING_COST[cls] / 8;
 
 /** Why a wing cannot be ordered right now ('' if it can). */
@@ -366,15 +380,17 @@ export function wingBlock(s: State, r: Realm, cls: number): string {
     if (!doneMods(s, 'yard')) return 'Needs a shipyard';
     if (s.station.people.filter(p => !p.fleet).length - r.queue.length <= 6) return 'Not enough people aboard to crew it';
   }
-  if (r.alloy < alloyCost(cls)) return `Needs ${alloyCost(cls)} alloy`;
-  if (r.credits < creditCost(cls)) return `Needs ${creditCost(cls)} credits`;
+  const c = wingPrice(s, r, cls);
+  if (r.alloy < c.alloy) return `Needs ${c.alloy} alloy`;
+  if (r.credits < c.credits) return `Needs ${c.credits} credits`;
   return '';
 }
 export function queueWing(s: State, r: Realm, cls: number): string {
   const no = wingBlock(s, r, cls);
   if (no) return no;
-  r.alloy -= alloyCost(cls);
-  r.credits -= creditCost(cls);
+  const c = wingPrice(s, r, cls);
+  r.alloy -= c.alloy;
+  r.credits -= c.credits;
   r.queue.push({ cls, work: buildDays(cls) });
   return '';
 }

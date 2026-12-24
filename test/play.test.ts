@@ -6,7 +6,7 @@ import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, wingCount, typ
 import * as A from '../src/dynasty/actions.ts';
 import { problems } from '../src/dynasty/check.ts';
 import { orderFleet, queueWing } from '../src/dynasty/economy.ts';
-import { choose, viewEvent } from '../src/dynasty/events.ts';
+import { choose, holdCourt, viewEvent } from '../src/dynasty/events.ts';
 import { newState } from '../src/dynasty/gen.ts';
 import { family, single, sum } from '../src/dynasty/people.ts';
 import { callBanners, declare, grant, joinFleets, lordCandidates, pickTerms, revoke } from '../src/dynasty/politics.ts';
@@ -19,7 +19,7 @@ function act(s: State, q: { rng: number }): void {
   const r = me(s), others = realmList(s).filter(x => x.id !== r.id), o = pick(q, others);
   if (!o) return;
   const fleets = s.fleets.filter(f => f.realm === r.id), f = fleets.length ? pick(q, fleets) : null, lands = held(s, r.id), y = pick(q, lands);
-  switch (int(q, 0, 22)) {
+  switch (int(q, 0, 24)) {
     case 0: case 1: case 2: case 3: { const k = pick(q, Object.keys(MODS).filter(x => x !== 'hall')); A.buyModule(s, k, int(q, 0, GRID_W - 1), int(q, 0, GRID_H - 1)); break; }
     case 4: queueWing(s, r, int(q, 1, CLS_NAME.length - 1)); break;
     case 5: A.buyHauler(s); break;
@@ -38,11 +38,13 @@ function act(s: State, q: { rng: number }): void {
     case 19: if (A.fealtyOffer(s, o).ok) A.acceptFealty(s, o); break;
     case 20: { const c = family(s, r.dyn).filter(x => x.realm === r.id && single(s, x)); if (c.length) { const m = pick(q, c), t = A.matches(s, m).filter(x => A.matchOffer(s, m, x).ok); if (t.length) A.wed(s, m, pick(q, t)); } break; }
     case 21: { const w = s.wars.find(x => (sideOf(x, r.id) === 1 ? x.att[0] : x.def[0]) === r.id); if (w) { const foe = sideOf(w, r.id) === 1 ? w.def[0] : w.att[0], t = pickTerms(s, w, r.id, foe) ?? noTerms(); if (sum(peaceReasons(s, w, r.id, foe, t)) >= 0) makePeace(s, w, r.id, foe, t); } break; }
-    case 22: { const c = Object.values(s.chars).find(x => !x.died && x.realm === r.id && x.id !== ruler(s, r).id && !x.heldBy && s.day - x.born > 1920); if (c && (c.council || A.councillors(s).length < A.COUNCIL)) A.seat(s, c, !c.council); break; }
+    case 22: { const c = Object.values(s.chars).find(x => !x.died && x.realm === r.id && x.id !== ruler(s, r).id && !x.heldBy && s.day - x.born > 1920); if (c) A.seat(s, r, pick(q, A.POST_IDS), chance(q, 0.2) ? 0 : c.id); break; }
+    case 23: if (f) f.post = chance(q, 0.2) ? -1 : f.sys; break;
+    case 24: holdCourt(s); break;
   }
 }
 for (const seed of [3, 14, 159, 2653]) test(`random play stays sound, seed ${seed}`, () => {
-  const s = newState({ seed }), q = { rng: seed * 77 };
+  const s = newState({ seed, size: 'small' }), q = { rng: seed * 77 };
   for (let d = 0; d < 120 * 60; d++) {
     let guard = 0;
     while (s.events.length) {

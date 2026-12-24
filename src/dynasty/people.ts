@@ -1,14 +1,14 @@
 // Characters: birth, looks, opinions, marriage, ageing, death, succession.
 
 import {
-  OPPOSITE, TRAIT_PAIRS, YEAR, adult, age, alive, allied, chance, clamp, fullName, has, held, int, isLord, isRuler, log,
-  pick, queueEvent, rnd, type Char, type Motive, type Realm, type Skill, type State, type Trait,
+  OPPOSITE, TRAIT_PAIRS, YEAR, adult, age, alive, allied, chance, clamp, fullName, has, held, int, isLord, isRuler, log, near, nearest,
+  pick, queueEvent, seated, seatOf, towering, COVER, rnd, type Char, type Motive, type Realm, type Skill, type State, type Trait,
 } from './core.ts';
 
 const FEM = 'Ada Ilse Maren Sura Tove Yara Nadia Corin Livia Petra Runa Selka Thea Vesna Wren Zofia Anneke Dagny Edda Farah Hana Imke Jorun Katla Leocadia Mirre Noor Oriel Pavla Quill Renske Signe Tamsin Ursel Vala Ysolde Zinnia Brisa Celine Odile Rhea Sanna Talia Una Verity Junia Marit Hesper Isolde'.split(' ');
 const MASC = 'Aldo Bram Cassian Dorian Emeric Falk Garrick Havel Ivo Joren Kasimir Lucan Matthis Nils Osric Piers Quentin Roald Soren Tibor Ulric Viktor Wim Yorick Zoltan Anselm Benedek Corvin Drago Evander Florian Gideon Hadrian Isak Jasper Konrad Leif Marek Nestor Orrin Pavel Rurik Stellan Theron Udo Valen Wolfram Alaric Teodor Ruben'.split(' ');
 const DYN = 'Vael Corrow Haldane Istrati Merrow Oszkar Tarn Velloso Ashgrove Brandt Dray Eskelin Farrow Greaves Hollis Kestrel Lindqvist Marchetti Norrgard Okafor Pellar Quist Rasmus Sarkany Thorne Umbra Varga Wray Yarrow Zeller Castellan Orsino Delacroix Vantongeren Baptiste Rook Adeyemi Balthasar Calloway Drummond Ekström Fairbairn Galanis Hawksworth Ilves Jankovic Kovalenko Lacroix Montclair Nakashima Osei Petrosyan Quintero Ravenscar Salazar Tolliver Urquhart Volkov Wexler Yamato Zielinski Abernathy Bellamy Corvalan Demarco Ellery Falkenrath Gallo Hargreave Isembard Jardine Keating Lazarev Mirza Novak Oakhurst Pemberton Rosencrantz Strand Tremaine Vasari Winterbourne Achterberg Blackwood Cardoso Devereux Emsworth Fontaine Grimaldi Harker Ivanov Jurado Kessler Lockhart Moreau Nightingale Ortega Prewitt Ramires Sinclair Trask Valcourt Whitmore Zabini Arkwright Brennan Castile Dunmore Everhart Fenwick Goldmane Holt Iredale Jessup Kincaid Lysander Mercer Norwood Ostrander Penhallow Radcliffe Sorensen Thackeray Vandermeer Wolfe'.split(' ');
-export const COLORS = ['#d97757', '#6fa3c7', '#8fbf7a', '#c9a24d', '#a884c9', '#5fb5a4', '#c96f8a', '#9aa2ad', '#c98f5f', '#7f8fd6', '#b5b05a', '#d0b8a0'];
+export const COLORS = ['#d97757', '#6fa3c7', '#8fbf7a', '#c9a24d', '#a884c9', '#5fb5a4', '#c96f8a', '#9aa2ad', '#c98f5f', '#7f8fd6', '#b5b05a', '#d0b8a0', '#d9746f', '#4f9fb0', '#6fae5f', '#d8b86a', '#8a6fc9', '#3f9f85', '#d98fb0', '#b07a4a', '#5a78c9', '#98a83f', '#b89a8a', '#c25f4a'];
 
 const MOTIVES: Motive[] = ['vengeance', 'wealth', 'glory', 'safety', 'legacy', 'crown'];
 export const MOTIVE_TEXT: Record<Motive, string> = {
@@ -54,7 +54,7 @@ export function makeChar(s: State, o: Partial<Char> & { dyn: number; realm: numb
     father: 0, mother: 0, spouse: 0,
     skills: { command: sk(), steward: sk(), charm: sk(), guile: sk() },
     traits, motive: pick(s, MOTIVES), genes: Array.from({ length: 12 }, () => rnd(s)),
-    scar: false, mem: [], heldBy: 0, ward: false, council: false, focus: '', wins: 0, ...o,
+    scar: false, mem: [], heldBy: 0, ward: false, focus: '', wins: 0, ...o,
   };
   delete (c as Partial<Char> & { years?: number }).years;
   s.chars[c.id] = c;
@@ -134,8 +134,11 @@ export function reasons(s: State, a: Char, b: Char): Reason[] {
   const ra = s.realms[a.realm], rb = s.realms[b.realm];
   if (ra && rb && a.realm !== b.realm && isRuler(s, a) && isRuler(s, b)) {
     if (allied(s, a.realm, b.realm)) out.push({ v: 20, text: 'Sworn pact' });
+    const envoy = (seated(s, rb, 'envoy')?.skills.charm ?? 0) - 4;
+    if (envoy > 0) out.push({ v: envoy * 2, text: 'A good envoy' });
     const share = held(s, b.realm).length / Math.max(1, s.systems.filter(y => y.owner > 0).length);
-    if (share > 0.3) out.push({ v: -Math.round((share - 0.25) * (a.motive === 'safety' ? 110 : 60)), text: 'Too powerful for comfort' });
+    const lot = towering(s) - 0.05;
+    if (share > lot) out.push({ v: -Math.round((share - lot + 0.04) * (a.motive === 'safety' ? 130 : 75)), text: 'Too powerful for comfort' });
   }
   for (const m of a.mem) {
     if (m.who !== b.id && !(m.dyn && m.dyn === b.dyn)) continue;
@@ -165,18 +168,24 @@ export function loyaltyReasons(s: State, r: Realm, id: number): Reason[] {
   out.push({ v: 15, text: 'Holds their lands from you' });
   if (l.tax === 2) out.push({ v: has(c, 'greedy') || has(c, 'generous') ? -30 : -20, text: 'Heavy tax' });
   if (l.tax === 0) out.push({ v: has(c, 'greedy') ? 22 : 12, text: 'Light tax' });
-  if (c.council) out.push({ v: 18, text: 'Sits on your council' });
+  if (seatOf(r, id)) out.push({ v: 18, text: 'Sits on your council' });
   if (has(c, 'ambitious')) out.push({ v: -15, text: 'Ambitious' });
   if (has(c, 'content')) out.push({ v: 15, text: 'Content' });
   const n = s.systems.filter(y => y.lord === id).length;
   if (n > 2) out.push({ v: -(n - 2) * 7, text: 'Strong enough to stand alone' });
   // The larger the realm, the more its lords look at each other.
   const lords = Object.keys(r.lords).length;
-  if (lords > 3) out.push({ v: -(lords - 3) * 4, text: 'So many lords, so little voice' });
+  if (lords > 4) out.push({ v: -Math.min(30, (lords - 4) * 3), text: 'So many lords, so little voice' });
+  // They hold the border for you. They notice whether anyone holds it for them.
+  const lands = s.systems.filter(y => y.lord === id && y.owner === r.id).map(y => y.id);
+  const guarded = s.fleets.some(f => f.realm === r.id && !f.levy && !f.rout && nearest(s, f.sys, lands) <= COVER);
+  if (guarded) out.push({ v: 8, text: 'A fleet watches over their lands' });
+  else if (lands.some(y => near(s, y).some(n => { const o = s.systems[n].owner; return o > 0 && o !== r.id && !s.realms[o].reaver && !allied(s, o, r.id); }))) out.push({ v: -12, text: 'No fleet guards their border' });
   if (r.weary > 30) out.push({ v: -Math.round((r.weary - 20) / 3), text: 'Tired of war' });
   if (s.day - r.reign < 5 * YEAR && r.born !== r.reign) out.push({ v: -12, text: 'You are new to the chair' });
   return out;
 }
+export const TIE = 30;
 export const loyalty = (s: State, r: Realm, id: number) => clamp(sum(loyaltyReasons(s, r, id)), -100, 100);
 
 // ---- Family -----------------------------------------------------------------
@@ -213,7 +222,6 @@ function leaveJob(s: State, c: Char, realm: number): void {
   if (c.realm === realm) return;
   for (const f of s.fleets) if (f.cmd === c.id) f.cmd = 0;
   c.realm = realm;
-  c.council = false;
 }
 
 /** People close enough to grieve. */

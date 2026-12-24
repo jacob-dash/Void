@@ -3,13 +3,15 @@
 // `view` returns null when the moment has passed (the person died, peace came).
 
 import {
-  YEAR, adult, age, alive, allied, chance, clamp, enemiesOf, fullName, has, held, hostile, isLord, log, me, neighbours, pick, realmPower, ruler,
-  type Char, type Ev, type Realm, type Skill, type State,
+  POSTS, YEAR, adult, age, alive, allied, chance, clamp, enemiesOf, fullName, has, held, hostile, isLord, log, me, neighbours, pick, realmPower, ruler, seatOf, seated,
+  type Char, type Ev, type Post, type Realm, type Skill, type State,
 } from './core.ts';
 import {
-  COUNCIL, acceptFealty, councillors, doExecute, doRansom, doRecruit, doRelease, matchOffer, matches, ransomPrice, recruitOffer, swearPact, wed,
+  POST_IDS, acceptFealty, freeSeats, lacks, seat, doExecute, doRansom, doRecruit, doRelease, matchOffer, matches, ransomPrice, recruitOffer, swearPact, wed,
 } from './actions.ts';
-import { kill, loyaltyReasons, memNow, newMinorDyn, makeChar, opinion, remember, single } from './people.ts';
+import { BASTION } from './economy.ts';
+import { fronts } from './fronts.ts';
+import { kill, loyaltyReasons, marry, memNow, newMinorDyn, makeChar, opinion, remember, single } from './people.ts';
 import { aboard, mood, newResident, stationThought } from './station.ts';
 import { hostage, joinWar, makePeace, release, secede, startWar, termCost, type Terms } from './war.ts';
 import { defect, rebels, satisfy } from './politics.ts';
@@ -139,7 +141,7 @@ export const EVENTS: Record<string, Maker> = {
       title: `${c.name} wants a word`, tone: 'court', faces: [c.id, boss(s).id],
       text: `${N(s, c)}, who holds ${lands.join(' and ')}, comes to your hall with ${Math.round(l.guard)} strength of guard ships parked outside.${worst ? ` The complaint is plain: "${worst.text}."` : ''} ${cap(they(c))} wants ${ask}.${others.length ? ` ${others.join(' and ')} would follow if it came to a break.` : ''}`,
       opts: [
-        { label: wish === 'gift' ? 'Pay' : 'Grant it', hint: wish === 'tax' ? 'Less income, a calmer lord.' : wish === 'council' ? 'A voice at your table. They will be pleased.' : '-80 credits.', off: wish === 'gift' && r.credits < 80 ? 'You cannot afford it' : wish === 'council' && councillors(s).length >= COUNCIL ? 'All three seats are taken' : '', go: () => { satisfy(s, r, c.id, wish); log(s, 'realm', `You give ${c.name} what they asked for.`, true); } },
+        { label: wish === 'gift' ? 'Pay' : 'Grant it', hint: wish === 'tax' ? 'Less income, a calmer lord.' : wish === 'council' ? 'A voice at your table. They will be pleased.' : '-80 credits.', off: wish === 'gift' && r.credits < 80 ? 'You cannot afford it' : wish === 'council' && !freeSeats(s, r, c).length ? 'All four seats are taken' : '', go: () => { satisfy(s, r, c.id, wish); log(s, 'realm', `You give ${c.name} what they asked for.`, true); } },
         { label: 'Talk it through', hint: boss(s).skills.charm >= 6 ? `Your charm (${boss(s).skills.charm}) is enough to calm this for now.` : `Your charm (${boss(s).skills.charm}) is below 6. It will not help much.`, go: () => {
           const ok = boss(s).skills.charm >= 6;
           l.plot = ok ? 25 : 80; remember(s, c, boss(s), ok ? 10 : -4, ok ? 'Heard me out' : 'Fobbed me off', 5);
@@ -232,7 +234,7 @@ export const EVENTS: Record<string, Maker> = {
     if (!r?.alive) return null;
     return {
       title: 'A far gate wakes', tone: 'war', faces: [r.ruler],
-      text: `A gate that has been dead since before the maps lights up at the edge of known space. On the other side: nine systems, ${r.name}, and ${N(s, ruler(s, r))}, who rules a realm as strong as anything here and has never heard of you.`,
+      text: `A gate that has been dead since before the maps lights up at the edge of known space. On the other side: fourteen systems, ${r.name}, and ${N(s, ruler(s, r))}, who rules a realm as strong as anything here and has never heard of you.`,
       opts: [
         { label: 'Send an envoy with gifts', hint: '-60 credits. A good first impression.', off: me(s).credits < 60 ? 'You cannot afford it' : '', go: () => { me(s).credits -= 60; r.credits += 60; remember(s, ruler(s, r), boss(s), 24, 'Greeted us as friends', 15); } },
         { label: 'Watch the gate', go: () => {} },
@@ -310,7 +312,7 @@ export const EVENTS: Record<string, Maker> = {
           free!.lord = c.id; r.lords[c.id] = { guard: 60, tax: 1, plot: 0, asked: 0 }; remember(s, c, boss(s), 26, `Gave me ${free!.name}`, 15);
           log(s, 'realm', `${N(s, c)} becomes lord of ${free!.name}.`, true);
         } },
-        { label: 'Name them to the council', hint: '+18 loyalty for as long as they hold it.', off: councillors(s).length >= COUNCIL ? 'All three seats are taken' : '', go: () => { c.council = true; remember(s, c, boss(s), 8, 'Gave me a voice', 8); } },
+        { label: freeSeats(s, r, c).length ? `Make them ${POSTS[freeSeats(s, r, c)[0]].name}` : 'Name them to the council', hint: '+18 to how they see you, while they hold it.', off: freeSeats(s, r, c).length ? '' : 'All four seats are taken', go: () => seat(s, r, freeSeats(s, r, c)[0], c.id) },
         { label: 'Tell them to wait', hint: `${c.name} has heard that before.`, go: () => { remember(s, c, boss(s), -16, 'Told me to wait', 8); } },
       ],
     };
@@ -348,6 +350,93 @@ export const EVENTS: Record<string, Maker> = {
           for (const r of Object.values(s.realms)) if (r.alive && !r.reaver && r.id !== s.player) remember(s, ruler(s, r), c, 12, 'Began with open hands', 6);
           for (const k in me(s).lords) { remember(s, s.chars[k], c, 14, 'Began with open hands', 8); me(s).lords[k].plot *= 0.6; }
         } },
+      ],
+    };
+  },
+
+  // ---- Your own court --------------------------------------------------------------------------
+  feud(s, d) {
+    const r = me(s), a = s.chars[id(d, 'a')], b = s.chars[id(d, 'b')];
+    if (!alive(a) || !alive(b) || !r.lords[a.id] || !r.lords[b.id]) return null;
+    const land = s.systems.find(y => y.lord === b.id)?.name ?? 'the border', envoy = seated(s, r, 'envoy');
+    const calm = Math.max(boss(s).skills.charm, envoy?.skills.charm ?? 0), old = a.mem.find(m => m.who === b.id && m.v < 0);
+    const rule = (w: Char, l: Char): Opt => ({ label: `Rule for ${w.name}`, hint: `${w.name} +18, ${l.name} -20. They will like each other even less.`, go: () => {
+      remember(s, w, boss(s), 18, `Ruled for me against ${l.name}`, 10); remember(s, l, boss(s), -20, `Ruled for ${w.name} over me`, 10);
+      remember(s, l, w, -18, 'Won against me in open court', 12); remember(s, w, l, -8, 'Dragged me into court', 8);
+      log(s, 'realm', `You rule for ${N(s, w)} against ${N(s, l)}.`, true);
+    } });
+    return {
+      title: 'Two lords, one quarrel', tone: 'court', faces: [a.id, b.id],
+      text: `${N(s, a)} accuses ${N(s, b)} of keeping back dock fees at ${land}. ${cap(they(b))} says the fees were never ${a.name}'s to count.${old ? ` Everyone in the hall knows what this is about: "${old.text}."` : ''} Both have brought ledgers. Both have brought friends.`,
+      opts: [
+        rule(a, b), rule(b, a),
+        { label: envoy && envoy.skills.charm >= boss(s).skills.charm ? `Let ${envoy.name} settle it` : 'Sit them down together', hint: calm >= 6 ? `Charm ${calm} is enough. Both leave a little happier, and closer to each other.` : `Charm ${calm} is below 6. Both leave annoyed with you.`, go: () => {
+          for (const [x, y] of [[a, b], [b, a]]) { remember(s, x, boss(s), calm >= 6 ? 7 : -9, calm >= 6 ? 'Settled a quarrel fairly' : 'Wasted my time in court', 6); if (calm >= 6) remember(s, x, y, 22, 'Made it up over a long dinner', 12); }
+          log(s, 'realm', calm >= 6 ? `${a.name} and ${b.name} leave the hall talking.` : `${a.name} and ${b.name} leave by different doors.`, true);
+        } },
+        { label: 'Let them settle it themselves', hint: 'Guard ships meet somewhere quiet. Both lose some, the weaker loses more.', go: () => {
+          const [w, l] = r.lords[a.id].guard >= r.lords[b.id].guard ? [a, b] : [b, a];
+          r.lords[w.id].guard *= 0.85; r.lords[l.id].guard *= 0.55;
+          remember(s, l, w, -30, 'Fired on my ships', 15); remember(s, l, boss(s), -10, 'Looked away while we fought', 8);
+          log(s, 'realm', `${N(s, w)} and ${N(s, l)} settle it with guns. Both are weaker for it.`, true);
+        } },
+      ],
+    };
+  },
+  claimSeat(s, d) {
+    const r = me(s), c = s.chars[id(d, 'who')], p = String(d.post) as Post, old = seated(s, r, p);
+    if (!alive(c) || c.realm !== r.id || c.heldBy || !old || old.id === c.id || seatOf(r, c.id)) return null;
+    const k = POSTS[p].skill;
+    return {
+      title: `${c.name} wants a seat`, tone: 'court', faces: [c.id, old.id],
+      text: `${N(s, c)} has been telling anyone who listens that ${old.name} is the wrong ${POSTS[p].name}. ${cap(they(c))} may have a point: ${c.skills[k]} against ${old.skills[k]}. Now ${they(c)} says it to your face, with ${old.name} standing right there.`,
+      opts: [
+        { label: `Give ${c.name} the seat`, hint: `A better ${POSTS[p].name}. ${old.name} -22, and will not forgive ${c.name}.`, go: () => seat(s, r, p, c.id) },
+        { label: `Stand by ${old.name}`, hint: `${old.name} +14. ${c.name} -14.`, go: () => { remember(s, old, boss(s), 14, 'Stood by me in front of the court', 10); remember(s, c, boss(s), -14, 'Passed me over for less', 8); remember(s, old, c, -14, 'Wanted my seat', 8); } },
+        { label: 'Laugh it off', hint: has(c, 'proud') ? `${c.name} is proud. This will sting.` : 'Nobody wins, nobody loses much.', go: () => { remember(s, c, boss(s), has(c, 'proud') ? -18 : -5, 'Laughed at me in court', 6); } },
+      ],
+    };
+  },
+  skim(s, d) {
+    const r = me(s), c = s.chars[id(d, 'who')], p = seatOf(r, c?.id ?? -1), spy = seated(s, r, 'spy');
+    if (!alive(c) || (!p && !r.lords[c.id])) return null;
+    const honest = Object.values(s.chars).filter(x => !x.died && x.realm === r.id && x.id !== c.id && has(x, 'honest') && (r.lords[x.id] || seatOf(r, x.id)));
+    return {
+      title: 'The numbers do not add up', tone: 'court', faces: [c.id, ...(spy && spy.id !== c.id ? [spy.id] : [])],
+      text: `${spy && spy.id !== c.id ? `${spy.name} puts two ledgers on your desk` : 'Somebody leaves two ledgers on your desk'}. One is what ${N(s, c)}${p ? `, your ${POSTS[p].name},` : ''} reported. The other is what arrived. The difference is about seventy credits.`,
+      opts: [
+        { label: 'Make them pay it back', hint: `+70 credits. ${c.name} -18.`, go: () => { r.credits += 70; remember(s, c, boss(s), -18, 'Shamed me over money', 10); } },
+        ...(p ? [{ label: 'Throw them off the council', hint: `${c.name} -22. The rest of the court sees you mean it (+6).`, go: () => { seat(s, r, p, 0); for (const k in r.lords) if (Number(k) !== c.id) remember(s, s.chars[k], boss(s), 6, 'Keeps an honest table', 6); } }] : []),
+        { label: 'Say you know, and say no more', hint: `${c.name} owes you one (+16).${honest.length ? ` ${honest.map(x => x.name).join(' and ')} will hear of it (-10).` : ''}`, go: () => { remember(s, c, boss(s), 16, 'Kept my secret', 10); for (const x of honest) remember(s, x, boss(s), -10, 'Lets thieves sit at the table', 8); } },
+      ],
+    };
+  },
+  courtMatch(s, d) {
+    const r = me(s), a = s.chars[id(d, 'a')], b = s.chars[id(d, 'b')], la = s.chars[id(d, 'la')], lb = s.chars[id(d, 'lb')];
+    if (![a, b, la, lb].every(alive) || !single(s, a) || !single(s, b) || !r.lords[la.id] || !r.lords[lb.id] || a.realm !== r.id || b.realm !== r.id) return null;
+    const own = Object.values(s.chars).find(x => !x.died && x.realm === r.id && x.dyn === r.dyn && x.id !== r.ruler && x.fem !== a.fem && single(s, x));
+    const who = (x: Char, l: Char) => (x.id === l.id ? N(s, l) : `${l.name}'s ${link(s, l, x)} ${x.name}`);
+    return {
+      title: 'Two houses at your table', tone: 'family', faces: [a.id, b.id],
+      text: `${cap(who(a, la))} and ${who(b, lb)} ask your leave to marry. It is a good match. It would also mean that ${N(s, la)} and ${N(s, lb)}, who both hold land from you, become one family.`,
+      opts: [
+        { label: 'Give your blessing', hint: 'Both lords +15. From now on, if one rises the other probably follows.', go: () => { marry(s, a, b, r.id); for (const [x, y] of [[la, lb], [lb, la]]) { remember(s, x, boss(s), 15, 'Blessed the match', 12); remember(s, x, y, 38, 'Our families are one', 25); } log(s, 'family', `${N(s, a)} marries ${N(s, b)}. Two of your lords are now one family.`, true); } },
+        ...(own ? [{ label: `Offer ${own.name} to ${a.name} instead`, hint: `Ties ${la.name} to you, not to ${lb.name}. ${lb.name} -12.`, go: () => { marry(s, own, a, r.id); remember(s, la, boss(s), 30, 'Married into your family', 25); remember(s, lb, boss(s), -12, 'Broke up a match for your own ends', 10); log(s, 'family', `${N(s, own)} marries ${N(s, a)}.`, true); } }] : []),
+        { label: 'Refuse', hint: 'Both lords -14. They stay strangers.', go: () => { for (const x of [la, lb]) remember(s, x, boss(s), -14, 'Forbade a good match', 10); } },
+      ],
+    };
+  },
+  borderPlea(s, d) {
+    const r = me(s), c = s.chars[id(d, 'who')], foe = s.realms[id(d, 'foe')];
+    const y = s.systems.find(q => q.lord === c?.id && q.owner === r.id);
+    if (!alive(c) || !r.lords[c.id] || !foe?.alive || !y) return null;
+    return {
+      title: `${c.name} counts ships`, tone: 'court', faces: [c.id, foe.ruler],
+      text: `${N(s, c)} puts a chart on your table. ${foe.name} is next door to ${y.name} with ${Math.round(realmPower(s, foe.id))} strength of warships. "And ours," ${they(c)} says, "are where, exactly?"`,
+      opts: [
+        { label: 'Promise a fleet', hint: 'Have one within 3 jumps in 90 days: +20. Break your word: -26.', go: () => { s.told[`promise${c.id}`] = s.day + 90; log(s, 'realm', `You promise ${c.name} a fleet near ${y.name} within 90 days.`, true); } },
+        { label: `Pay for a bastion at ${y.name}`, hint: `-${BASTION.alloy} alloy, -${BASTION.credits} credits. ${c.name} +14.`, off: y.bastion >= BASTION.max ? 'Already as strong as it gets' : lacks(r, BASTION), go: () => { r.alloy -= BASTION.alloy; r.credits -= BASTION.credits; y.bastion++; remember(s, c, boss(s), 14, `Fortified ${y.name}`, 10); } },
+        { label: 'Tell them to hold the line', hint: `${c.name} -12.`, go: () => remember(s, c, boss(s), -12, 'Left my border open', 8) },
       ],
     };
   },
@@ -467,14 +556,60 @@ export function choose(s: State, e: Ev, i: number): void {
 
 // ---- Stories -----------------------------------------------------------------------------------
 
+interface Story { k: string; w: number; d: Ev['d']; gap: number }
+/** What your own court could bring to you today. */
+export function petitions(s: State): Story[] {
+  const p = me(s), out: Story[] = [];
+  const lords = Object.keys(p.lords).map(Number).filter(x => alive(s.chars[x]) && !s.chars[x].heldBy);
+  const people = Object.values(s.chars).filter(c => !c.died && c.realm === p.id && !c.heldBy && c.id !== p.ruler && adult(s, c));
+  let worst = 0, pair: number[] = [];
+  for (const a of lords) for (const b of lords) if (a !== b) { const v = opinion(s, s.chars[a], s.chars[b]); if (v < worst) { worst = v; pair = [a, b]; } }
+  if (pair.length && worst < -8) out.push({ k: 'feud', w: 3, d: { a: pair[0], b: pair[1] }, gap: 3 * YEAR });
+  for (const post of POST_IDS) {
+    const old = seated(s, p, post), k = POSTS[post].skill;
+    if (!old) continue;
+    const c = people.filter(x => !seatOf(p, x.id) && x.skills[k] >= old.skills[k] + 2 && (has(x, 'ambitious') || has(x, 'proud') || has(x, 'bold') || !!p.lords[x.id])).sort((a, b) => b.skills[k] - a.skills[k])[0];
+    if (c) out.push({ k: 'claimSeat', w: 2, d: { who: c.id, post }, gap: 3 * YEAR });
+  }
+  const thief = people.find(c => (seatOf(p, c.id) || p.lords[c.id]) && (has(c, 'greedy') || (has(c, 'sly') && !has(c, 'content'))));
+  if (thief) out.push({ k: 'skim', w: 2, d: { who: thief.id }, gap: 5 * YEAR });
+  // A match between two lords' households, which makes them allies.
+  const house = (l: number) => people.filter(c => c.dyn === s.chars[l].dyn && single(s, c) && age(s, c) < 45);
+  for (const la of lords) for (const lb of lords) {
+    if (la >= lb || s.chars[la].dyn === s.chars[lb].dyn || opinion(s, s.chars[la], s.chars[lb]) < -15) continue;
+    for (const a of house(la)) { const b = house(lb).find(x => x.fem !== a.fem && Math.abs(x.born - a.born) < 14 * YEAR); if (b) { out.push({ k: 'courtMatch', w: 2, d: { a: a.id, b: b.id, la, lb }, gap: 5 * YEAR }); break; } }
+  }
+  for (const f of fronts(s, p.id)) {
+    if (f.state !== 'open' && f.state !== 'thin') continue;
+    const l = lords.find(x => !s.told[`promise${x}`] && f.sys.some(y => s.systems[y].lord === x));
+    if (l) { out.push({ k: 'borderPlea', w: 2, d: { who: l, foe: f.foe }, gap: 3 * YEAR }); break; }
+  }
+  return out;
+}
+export const COURT_COST = 40;
+export const courtBlock = (s: State) => ((s.told.held ?? 0) > s.day ? `Again in ${Math.ceil(s.told.held - s.day)} days` : me(s).credits < COURT_COST ? `Needs ${COURT_COST} credits` : '');
+/** Open the hall: everyone sworn to you feels heard, and somebody brings a petition. Once a year. */
+export function holdCourt(s: State): string {
+  const no = courtBlock(s);
+  if (no) return no;
+  const p = me(s);
+  p.credits -= COURT_COST; s.told.held = s.day + YEAR;
+  for (const c of Object.values(s.chars)) if (!c.died && c.realm === p.id && (p.lords[c.id] || seatOf(p, c.id))) remember(s, c, boss(s), 9, 'Kept an open hall', 3);
+  const list = petitions(s).filter(x => x.k !== 'borderPlea' || !(s.told.borderPlea > s.day)), got = list.length ? pick(s, list) : null;
+  if (got) { s.told[got.k] = s.day + got.gap; s.lastStory = s.day; s.events.push({ id: s.next++, kind: got.k, day: s.day, d: got.d }); }
+  log(s, 'realm', got ? 'You open the hall, and somebody is already waiting.' : 'You open the hall. For once, nobody has a complaint.', true);
+  return '';
+}
+
 /** Pick something worth telling from what is going on. At most one every month or so. */
 export function storyTick(s: State): void {
   if (s.autopilot || s.events.length || s.day - s.lastStory < 38) return;
   const p = me(s), b = boss(s);
   const told = (k: string) => (s.told[k] ?? 0) > s.day;
-  const list: { k: string; w: number; d: Ev['d']; gap: number }[] = [];
+  const list: Story[] = [];
   const add = (k: string, w: number, d: Ev['d'], gap: number) => { if (!told(k)) list.push({ k, w, d, gap }); };
 
+  for (const x of petitions(s)) add(x.k, x.w, x.d, x.gap);
   const mine = Object.values(s.chars).filter(c => !c.died && c.realm === p.id && c.dyn === p.dyn && !c.heldBy);
   for (const c of mine) {
     if (!adult(s, c) && age(s, c) >= 7 && !c.focus) add('school', 8, { who: c.id }, 1);
@@ -482,7 +617,7 @@ export function storyTick(s: State): void {
       const opts = matches(s, c).filter(o => o.realm !== s.player && s.dyns[o.dyn]?.color && matchOffer(s, c, o).ok);
       if (opts.length) add('suitor', 3, { mine: c.id, theirs: pick(s, opts).id }, 3 * YEAR);
     }
-    if (adult(s, c) && c.id !== p.ruler && !p.lords[c.id] && !c.council && (has(c, 'ambitious') || has(c, 'proud')) && !told(`rest${c.id}`)) {
+    if (adult(s, c) && c.id !== p.ruler && !p.lords[c.id] && !seatOf(p, c.id) && (has(c, 'ambitious') || has(c, 'proud')) && !told(`rest${c.id}`)) {
       add('passedOver', 3, { who: c.id }, 4 * YEAR);
     }
     if (single(s, c) && c.id !== p.ruler && age(s, c) < 34) {

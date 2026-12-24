@@ -27,6 +27,7 @@ function deployOffset(id: string, u: number): number {
   }
 }
 
+export interface Flank { name: string; ships: number[] }
 export interface BattleSetup {
   /** Ships per class id for each side. */
   ships: [number[], number[]];
@@ -35,6 +36,8 @@ export interface BattleSetup {
   power: [number, number];
   steady: [number, number];
   seed: number;
+  /** Fleets that arrive from another system: they come in on a flank instead of joining the line. */
+  flanks?: [Flank[], Flank[]];
   /** Both sides fight on their own. */
   auto?: boolean;
 }
@@ -106,15 +109,17 @@ function planArmy(ships: number[]): { fleets: SquadSpec[][]; depth: number; craf
 
 export function createBattle(setup: BattleSetup): World {
   const plans = setup.ships.map(planArmy);
+  const sides = [0, 1].map(t => (setup.flanks?.[t] ?? []).map(f => ({ name: f.name, plan: planArmy(f.ships) })));
   const maxF = Math.max(...plans.map(p => p.fleets.length));
   const maxDepth = Math.max(...plans.map(p => p.depth));
   const echelons = maxF > 5 ? 2 : 1;
   const perEchelon = Math.ceil(maxF / echelons);
   const echelonPitch = maxDepth + 500;
   const width = Math.ceil(2 * echelons * echelonPitch + ARMY_GAP + 3600);
-  const height = Math.ceil(perEchelon * FLEET_PITCH + 2200);
+  const room = sides.some(l => l.length) ? 3600 : 0;
+  const height = Math.ceil(perEchelon * FLEET_PITCH + 2200 + room);
 
-  const w = new World(plans.reduce((n, p) => n + p.ships + p.craft, 0) + 256, width, height, setup.seed);
+  const w = new World([...plans, ...sides.flat().map(f => f.plan)].reduce((n, p) => n + p.ships + p.craft, 0) + 256, width, height, setup.seed);
   w.ai = [!!setup.auto, true];
   w.power = [setup.power[0], setup.power[1]];
   w.steady = [setup.steady[0], setup.steady[1]];
@@ -138,6 +143,18 @@ export function createBattle(setup: BattleSetup): World {
           frontX + fx * (s.lx - e * echelonPitch + back), height / 2 + fx * (idx * FLEET_PITCH + s.ly), facing);
       }
     }
+    // Help from next door: above and below the line, angled in at the enemy.
+    sides[team].forEach((h, k) => {
+      const up = (k + team) % 2 ? 1 : -1, tier = Math.floor(k / 2);
+      const reach = perEchelon * FLEET_PITCH / 2 + 300;
+      h.plan.fleets.forEach((specs, f) => {
+        const fleetId = w.fleets.length;
+        w.fleets.push({ id: fleetId, team, name: h.plan.fleets.length > 1 ? `${h.name} ${f + 1}` : h.name, squads: [], initial: 0, u: 0, flank: true });
+        const x = frontX + fx * (900 - tier * 1300 - f * 1900), y = height / 2 + up * reach, dir = Math.atan2(-up * 0.8, fx);
+        const c = Math.cos(dir), n = Math.sin(dir);
+        for (const s of specs) w.createSquad(team, fleetId, s.cls, s.count, Math.max(200, Math.min(width - 200, x + s.lx * c - s.ly * n)), Math.max(200, Math.min(height - 200, y + s.lx * n + s.ly * c)), dir);
+      });
+    });
     // The commander sails in the heaviest thing available.
     for (const c of [TITAN, DREADNOUGHT, BATTLESHIP, CARRIER, CRUISER]) {
       const sq = w.squads.find(q => q.team === team && q.cls === c);
@@ -153,6 +170,8 @@ export function applyDeployment(w: World, team: number, id: string): void {
   const old = w.deployment[team], fx = team === 0 ? 1 : -1;
   for (const f of w.fleets) {
     if (f.team !== team) continue;
+    // Flank fleets keep their own place (u = 0 there means nothing to shift).
+    if (f.flank) continue;
     const delta = deployOffset(id, f.u) - deployOffset(old, f.u);
     for (const sq of f.squads) { sq.x += fx * delta; snapSquad(w, sq); }
   }

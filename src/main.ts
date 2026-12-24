@@ -3,7 +3,8 @@
 
 import { me, points, ruler, warBetween, type Pending, type State } from './dynasty/core.ts';
 import { orderFleet, fleetPath } from './dynasty/economy.ts';
-import { newState } from './dynasty/gen.ts';
+import { SIZES, newState, type Size } from './dynasty/gen.ts';
+import { migrate } from './dynasty/migrate.ts';
 import { COLORS } from './dynasty/people.ts';
 import { blocked, goalTick, tick } from './dynasty/sim.ts';
 import { finishBattle } from './dynasty/war.ts';
@@ -14,6 +15,8 @@ import { G, acts, btn, close, esc, fig, open, toast } from './ui/ctx.ts';
 import { courtPage, logPage } from './ui/court.ts';
 import { battleModal, eventModal, reportModal, sideInfo } from './ui/dialogs.ts';
 import { GalaxyView } from './ui/galaxy.ts';
+import './ui/people.ts';
+import { worldPage } from './ui/world.ts';
 import { hoverTip, mapLeft, mapRight, placeAt, placing, stationLeft, stationRight, topBar } from './ui/panels.ts';
 import { StationView } from './ui/stationview.ts';
 
@@ -30,44 +33,46 @@ function save(): void {
   try { localStorage.setItem(SAVE, JSON.stringify(G.s)); lastSave = G.s.day; } catch { toast('Could not save: browser storage is full.', 'no'); }
 }
 function load(text: string | null): State | null {
-  try { const s = JSON.parse(text ?? '') as State; return s && s.v === 1 && s.realms?.[s.player] ? s : null; } catch { return null; }
+  try { const s = JSON.parse(text ?? '') as State; return s && s.realms?.[s.player] ? migrate(s) : null; } catch { return null; }
 }
 function begin(s: State): void {
-  G.s = s; G.playing = true; G.screen = 'map'; G.sys = -1; G.fleet = 0; G.who = me(s).ruler; G.mod = G.res = 0; G.speed = 0; G.past = []; placing.kind = '';
+  G.s = s; G.playing = true; G.screen = 'map'; G.sys = -1; G.fleet = 0; G.who = me(s).ruler; G.realm = G.them = 0; G.look = -1; G.mod = G.res = 0; G.speed = 0; G.past = []; placing.kind = '';
   lastSave = s.day; frac = 0;
   $('game').classList.remove('hidden');
   close();
-  was = 'map'; $('map').classList.remove('hidden'); map.resize(); map.fit(s);
+  was = 'map'; $('map').classList.remove('hidden'); map.resize(); map.home(s);
 }
 
 // ---- Title and menu ------------------------------------------------------------------------
 
-const draft = { house: 'Aurelin', color: COLORS[0], seed: 0 };
+const draft = { house: 'Aurelin', color: COLORS[0], size: 'large' as Size };
 function title(): void {
   const old = load(localStorage.getItem(SAVE));
   open(() => `<h2>Voidline Dynasties</h2><p>Build a home, raise a family, and hold a small corner of a galaxy full of people who remember what you did.</p>
     ${old ? `<button class="opt" data-act="resume"><b>Continue</b><small>${esc(me(old).name)}, ${esc(ruler(old, me(old)).name)}</small></button>` : ''}
     <h3 class="wrap">New house</h3><input type="text" id="house" maxlength="16" value="${esc(draft.house)}" aria-label="House name">
     <div class="row wrap">${COLORS.slice(0, 9).map(c => `<button class="swatch ${draft.color === c ? 'on' : ''}" style="--c:${c}" data-act="color" data-a="${c}" aria-label="House colour ${c}"></button>`).join('')}</div>
+    <h3 class="wrap">Galaxy</h3><div class="row">${(Object.keys(SIZES) as Size[]).map(k => btn(`${SIZES[k].name}: ${SIZES[k].systems} systems, ${SIZES[k].houses} houses`, 'size', k, { cls: draft.size === k ? 'on' : '' })).join('')}</div>
     <div class="row end wrap">${btn('Load a file', 'import')}${btn('Begin', 'new', '', { cls: 'primary' })}</div>${old ? '<small>Beginning replaces the saved game. Export it from the menu first if you want to keep it.</small>' : ''}`, '', false);
 }
 function readName(): void { const el = document.getElementById('house') as HTMLInputElement | null; if (el) draft.house = el.value; }
 acts.color = a => { readName(); draft.color = a; };
+acts.size = a => { readName(); draft.size = a as Size; };
 acts.resume = () => { const s = load(localStorage.getItem(SAVE)); if (s) begin(s); };
 acts.new = () => {
   readName();
   const seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 1e9);
-  begin(newState({ seed, house: draft.house, color: draft.color }));
+  begin(newState({ seed, house: draft.house, color: draft.color, size: draft.size }));
   const s = G.s, r = me(s), foe = s.realms[s.told.nemesis], pal = s.realms[s.told.suitor], nest = s.systems[s.told.nest];
   G.fleet = s.fleets.find(f => f.realm === s.player)!.id;
   open(() => `<h2>${s.systems[r.seat].name} is yours</h2><div class="faces wrap">${fig(s, ruler(s, r), 'you', 92)}${foe ? fig(s, ruler(s, foe), foe.name, 92) : ''}${pal ? fig(s, ruler(s, pal), pal.name, 92) : ''}</div>
-    <p>Your father is dead, and the chair, the station and three systems pass to you. ${foe ? `${esc(ruler(s, foe).name)} of ${esc(foe.name)} lost family to him and has not forgiven it. ` : ''}${pal ? `${esc(ruler(s, pal).name)} of ${esc(pal.name)} remembers him kindly and is looking for good marriages.` : ''}</p>
-    <p>${nest ? `Reavers sit next door at ${nest.name}. The Home Fleet is selected: right click ${nest.name} to send it, then press Space.` : ''} The clock stops by itself whenever a decision is yours.</p>
+    <p>Your father is dead, and the chair, the station and six systems pass to you. Two are held by lords who served him and cannot stand each other. ${foe ? `${esc(ruler(s, foe).name)} of ${esc(foe.name)} lost family to him and has not forgiven it. ` : ''}${pal ? `${esc(ruler(s, pal).name)} of ${esc(pal.name)} remembers him kindly and is looking for good marriages.` : ''}</p>
+    <p>${nest ? `Reavers sit next door at ${nest.name}. The Home Fleet is selected: right click ${nest.name} to send it, then press Space.` : ''} A second fleet, the Border Watch, already guards your most dangerous border. The clock stops by itself whenever a decision is yours.</p>
     <div class="row end">${btn('Take the chair', 'close', '', { cls: 'primary' })}</div>`);
   save();
 };
 acts.close = () => close();
-acts.menu = () => open(() => `<h2>Menu</h2><p>The game saves itself in this browser. Space pauses, 1 to 4 switch screens, + and - change speed, Escape closes things.</p>
+acts.menu = () => open(() => `<h2>Menu</h2><p>The game saves itself in this browser. Space pauses, 1 to 5 switch screens, M shows the whole galaxy, H goes home, G puts a fleet on guard, + and - change speed, Escape closes things.</p>
   <button class="opt" data-act="export"><b>Export save</b><small>A file you can keep or move</small></button><button class="opt" data-act="import"><b>Load a file</b></button>
   <button class="opt" data-act="title"><b>Back to the title</b></button><div class="row end wrap">${btn('Close', 'close', '', { cls: 'primary' })}</div>`, 'small');
 acts.title = () => { save(); G.playing = false; $('game').classList.add('hidden'); title(); };
@@ -127,7 +132,7 @@ function render(): void {
   put('modal', m);
   $('modal').classList.toggle('hidden', !m || !!battle?.active);
   if (!G.playing) return;
-  const wide = G.screen === 'court' || G.screen === 'log';
+  const wide = G.screen === 'court' || G.screen === 'world' || G.screen === 'log';
   $('map').classList.toggle('hidden', G.screen !== 'map');
   $('deck').classList.toggle('hidden', G.screen !== 'station');
   $('page').classList.toggle('hidden', !wide);
@@ -136,7 +141,7 @@ function render(): void {
   put('top', topBar(s));
   put('left', G.screen === 'map' ? mapLeft(s) : G.screen === 'station' ? stationLeft(s) : '');
   put('right', G.screen === 'map' ? mapRight(s) : G.screen === 'station' ? stationRight(s) : '');
-  put('page', G.screen === 'court' ? courtPage(s) : G.screen === 'log' ? logPage(s) : '');
+  put('page', G.screen === 'court' ? courtPage(s) : G.screen === 'world' ? worldPage(s) : G.screen === 'log' ? logPage(s) : '');
 }
 
 const PER: Record<string, number> = { 1: 1, 3: 3, 8: 8 };
@@ -169,6 +174,7 @@ function frame(now: number): void {
   // Before the canvases: a screen change has to unhide and measure them first.
   if ((G.playing && was !== G.screen) || (!pressed && (dirty || now - lastDraw > 500) && now - lastDraw > 90)) { lastDraw = now; dirty = false; render(); }
   if (G.playing) {
+    if (G.look >= 0 && G.screen === 'map') { map.center(s, G.look); map.zoom = Math.max(map.zoom, 0.75); G.look = -1; }
     if (G.screen === 'map') map.draw(s, { sys: G.sys, fleet: G.fleet }, frac, now);
     else if (G.screen === 'station') { deck.placing = placing.kind; deck.sel = G.mod; deck.draw(s, now, run); }
   }
@@ -208,7 +214,10 @@ addEventListener('keydown', e => {
   if (battle?.active || !G.playing || e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key, SP = [1, 3, 8];
   if (k === ' ') { e.preventDefault(); if (G.modal?.free) close(); else G.speed = G.speed ? 0 : G.last; }
-  else if (k >= '1' && k <= '4') acts.screen(['map', 'station', 'court', 'log'][Number(k) - 1], '');
+  else if (k >= '1' && k <= '5') acts.screen(['map', 'station', 'court', 'world', 'log'][Number(k) - 1], '');
+  else if (k === 'h') { acts.screen('map', ''); map.home(G.s); }
+  else if (k === 'm') { acts.screen('map', ''); if (map.zoom > 0.6) map.fit(G.s); else map.home(G.s); }
+  else if (k === 'g') acts.guard(String(G.fleet), '');
   else if (k === '+' || k === '=') G.speed = G.last = SP[Math.min(2, SP.indexOf(G.speed) + 1)];
   else if (k === '-') G.speed = SP[SP.indexOf(G.speed) - 1] ?? 0;
   else if (k === 'Escape') { if (G.modal?.free) close(); else if (placing.kind) { placing.kind = ''; G.mod = 0; } else { G.sys = -1; G.fleet = 0; G.mod = 0; G.res = 0; } }
@@ -243,7 +252,7 @@ function order(x: number, y: number): void {
   if (to < 0) return;
   if (!f) { toast('Select one of your fleets first.', 'no'); return; }
   if (f.rout) { toast(`${f.name} is falling back and takes no orders yet.`, 'no'); return; }
-  f.auto = false;
+  f.auto = false; f.post = -1;
   if (orderFleet(s, f, to)) { if (G.speed === 0 && f.path.length) toast(`${f.name} will leave for ${s.systems[to].name}. Press Space to let time run.`); } else toast('There is no way there.', 'no');
   dirty = true;
 }

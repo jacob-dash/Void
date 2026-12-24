@@ -1,7 +1,8 @@
 // The galaxy map: territory, lanes, freight you can watch, and fleets.
 
-import { JUMP, enemiesOf, hostile, shipCount, supplyFrac, type Fleet, type Good, type State } from '../dynasty/core.ts';
+import { JUMP, enemiesOf, hostile, jumps, shipCount, supplyFrac, type Fleet, type Good, type State } from '../dynasty/core.ts';
 import { fleetPath } from '../dynasty/economy.ts';
+import { GUARD } from '../dynasty/fronts.ts';
 import { siegeDays } from '../dynasty/war.ts';
 
 export const GOOD_COLOR: Record<Good | 'supply', string> = { food: '#8fbf7a', ore: '#c98f5f', fuel: '#6fb3c7', trade: '#e0c060', supply: '#f0ece4' };
@@ -40,12 +41,14 @@ export class GalaxyView {
     this.y = (y0 + y1) / 2;
   }
   center(s: State, sys: number): void { this.x = s.systems[sys].x; this.y = s.systems[sys].y; }
+  /** Home and its surroundings, close enough to read. */
+  home(s: State): void { this.zoom = Math.max(0.8, Math.min(1.1, this.h / 900)); this.center(s, s.realms[s.player].seat); this.x += 30 / this.zoom; }
   sx(x: number): number { return (x - this.x) * this.zoom + this.w / 2; }
   sy(y: number): number { return (y - this.y) * this.zoom + this.h / 2 + 12; }
   pan(dx: number, dy: number): void { this.x -= dx / this.zoom; this.y -= dy / this.zoom; }
   zoomAt(px: number, py: number, k: number): void {
     const wx = (px - this.w / 2) / this.zoom + this.x, wy = (py - 12 - this.h / 2) / this.zoom + this.y;
-    this.zoom = Math.max(0.25, Math.min(3, this.zoom * k));
+    this.zoom = Math.max(0.16, Math.min(3, this.zoom * k));
     this.x = wx - (px - this.w / 2) / this.zoom;
     this.y = wy - (py - 12 - this.h / 2) / this.zoom;
   }
@@ -90,7 +93,7 @@ export class GalaxyView {
         L.beginPath(); L.moveTo(ax + nx, ay + ny); L.lineTo(bx + nx, by + ny); L.lineTo(bx - nx, by - ny); L.lineTo(ax - nx, ay - ny); L.fill();
       }
     }
-    c.globalAlpha = 0.19;
+    c.globalAlpha = z < 0.45 ? 0.34 : 0.19;
     c.drawImage(land, 0, 0, this.w, this.h);
     c.globalAlpha = 1;
 
@@ -102,6 +105,19 @@ export class GalaxyView {
       const own = A.owner === B.owner && A.owner > 0 ? s.realms[A.owner].color : '';
       c.strokeStyle = own ? own + '88' : 'rgba(184,178,168,.2)';
       c.beginPath(); c.moveTo(this.sx(A.x), this.sy(A.y)); c.lineTo(this.sx(B.x), this.sy(B.y)); c.stroke();
+    }
+
+    // What each posted fleet watches over.
+    for (const f of s.fleets) {
+      if (f.realm !== s.player || f.post < 0) continue;
+      const on = f.id === sel.fleet;
+      c.strokeStyle = on ? 'rgba(127,191,143,.95)' : 'rgba(127,191,143,.45)'; c.lineWidth = on ? 1.8 : 1.2;
+      for (const y of s.systems) {
+        const d = jumps(s, f.post, y.id);
+        if (d > GUARD || (!on && d > 0)) continue;
+        const px = this.sx(y.x), py = this.sy(y.y), q = (d ? 16 : 22) * Math.max(0.6, Math.min(1.5, z));
+        c.beginPath(); c.moveTo(px, py - q); c.lineTo(px + q, py); c.lineTo(px, py + q); c.lineTo(px - q, py); c.closePath(); c.stroke();
+      }
     }
 
     // Planned route of the selected fleet, and to the system under the mouse.
@@ -133,7 +149,7 @@ export class GalaxyView {
       const px = this.sx(y.x), py = this.sy(y.y);
       if (px < -80 || px > this.w + 80 || py < -60 || py > this.h + 60) continue;
       const r = s.realms[y.owner], seat = r && !r.reaver && r.seat === y.id;
-      const size = (seat ? 11 : 6 + y.rich * 1.1) * Math.max(0.8, Math.min(1.5, z));
+      const size = (seat ? 11 : 6 + y.rich * 1.1) * Math.max(0.38, Math.min(1.5, z));
       if (y.id === sel.sys || y.id === this.hover.sys) {
         c.strokeStyle = y.id === sel.sys ? '#ece8e1' : 'rgba(236,232,225,.4)'; c.lineWidth = 1.5;
         c.beginPath(); c.arc(px, py, size + 7, 0, 7); c.stroke();
@@ -156,7 +172,7 @@ export class GalaxyView {
         c.strokeStyle = '#e06c6c'; c.lineWidth = 3;
         c.beginPath(); c.arc(px, py, size + 9, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * y.siege) / siegeDays(s, y.id)); c.stroke();
       }
-      if (z > 0.45 || seat) {
+      if (z > 0.5) {
         c.font = `${seat ? '600 ' : ''}${Math.round(11.5 * Math.max(0.9, Math.min(1.25, z)))}px "Segoe UI", sans-serif`;
         c.fillStyle = '#12110f'; c.lineWidth = 3; c.strokeStyle = 'rgba(18,17,15,.8)';
         c.strokeText(y.name, px, py + size + 15);
@@ -169,7 +185,8 @@ export class GalaxyView {
     this.spots = [];
     const stack = new Map<string, number>();
     for (const x of s.fleets) {
-      if (shipCount(x) < 1) continue;
+      // From far out only the houses matter: skip Reavers nobody has touched.
+      if (shipCount(x) < 1 || (z < 0.5 && s.realms[x.realm].reaver && !x.until)) continue;
       const A = s.systems[x.sys], B = x.path.length ? s.systems[x.path[0]] : null;
       let px: number, py: number;
       if (B && x.t + frac > 0.01) {
@@ -181,6 +198,8 @@ export class GalaxyView {
         px = this.sx(A.x) + 25 * Math.max(0.9, Math.min(1.3, z)); py = this.sy(A.y) - 15 + n * 19;
       }
       this.spots.push({ id: x.id, x: px, y: py });
+      const k = z < 0.5 ? 0.72 : 1;
+      c.save(); c.translate(px, py); c.scale(k, k); c.translate(-px, -py);
       const r = s.realms[x.realm], on = x.id === sel.fleet, foe = x.realm !== s.player && (foes.has(x.realm) || hostile(s, x.realm, s.player));
       c.globalAlpha = x.rout ? 0.5 : 1;
       c.fillStyle = r.color;
@@ -193,7 +212,22 @@ export class GalaxyView {
         c.fillStyle = 'rgba(18,17,15,.8)'; c.fillRect(px - 19, py + 9, 34, 3);
         c.fillStyle = q > 0.5 ? '#7fbf8f' : q > 0.2 ? '#d9a657' : '#e06c6c'; c.fillRect(px - 19, py + 9, 34 * q, 3);
       }
-      c.globalAlpha = 1;
+      c.restore();
+    }
+    // Zoomed out, the houses are the map.
+    if (z < 0.62) this.names(s);
+  }
+  private names(s: State): void {
+    const c = this.ctx, z = this.zoom;
+    c.textAlign = 'center';
+    for (const r of Object.values(s.realms)) {
+      if (!r.alive || r.reaver) continue;
+      const own = s.systems.filter(y => y.owner === r.id);
+      if (!own.length) continue;
+      const x = this.sx(own.reduce((n, y) => n + y.x, 0) / own.length), y = this.sy(own.reduce((n, q) => n + q.y, 0) / own.length) + 26 * z + 6;
+      c.font = `600 ${Math.round(Math.max(11, Math.min(30, 9 + Math.sqrt(own.length) * 13 * z)))}px "Segoe UI", sans-serif`;
+      c.lineWidth = 4; c.strokeStyle = 'rgba(18,17,15,.8)'; c.strokeText(s.dyns[r.dyn].name, x, y);
+      c.fillStyle = '#ece8e1'; c.fillText(s.dyns[r.dyn].name, x, y);
     }
   }
   private route(s: State, f: Fleet, path: number[], color: string, now: number): void {

@@ -2,13 +2,15 @@
 // the League, small houses kneeling, successions, and far gates.
 
 import {
-  YEAR, adult, age, alive, allied, chance, clamp, creditCost, alloyCost, direct, enemiesOf, fleetPower, fullName, grip, has, held, hostile, log, near, neighbours, points, queueEvent, realmList, realmPower, rnd, route, ruler, shipCount, supplyFrac, WING_COST, WING_SIZE, warBetween, warsOf,
+  YEAR, adult, age, alive, allied, chance, clamp, direct, enemiesOf, fleetPower, fullName, COVER, POSTS, grip, has, held, hostile, log, near, nearest, neighbours, points, queueEvent, realmList, realmPower, rnd, ruler, seatOf, seated, shipCount, supplyFrac, towering, WING_COST, WING_SIZE, warBetween, warsOf, wingCount,
   type Char, type Fleet, type Goal, type Realm, type State, type War,
 } from './core.ts';
-import { BASTION, DEPOT, HAULER, WORKS, depotFor, haulersNeeded, jumps, orderFleet, queueWing, trade } from './economy.ts';
-import { bestCommander, openSector, wantedClass } from './gen.ts';
+import { BASTION, CLAIM, DEPOT, HAULER, WORKS, depotFor, haulersNeeded, jumps, orderFleet, queueWing, trade, wingPrice } from './economy.ts';
+import { POST_IDS, freeSeats, halve, seat } from './actions.ts';
+import { exposed, fronts, guardTick, strengthMap } from './fronts.ts';
+import { bestCommander, bestFor, buildWings, makeFleet, openSector, wantedClass } from './gen.ts';
 import {
-  children, court, family, heirs, inLaw, inherit, loyalty, makeChar, newMinorDyn, opinion, remember, setDeathHooks, sum,
+  TIE, children, court, family, heirs, inLaw, inherit, loyalty, makeChar, newMinorDyn, opinion, remember, setDeathHooks, sum,
 } from './people.ts';
 import { doneMods } from './station.ts';
 import {
@@ -37,7 +39,8 @@ function build(s: State, r: Realm): void {
     for (const f of s.fleets) if (f.realm === r.id) f.wings.forEach((n, c) => { wings[c] += n; });
     for (const q of r.queue) wings[q.cls]++;
     const c = wantedClass(r.doctrine, wings, Math.max(110, cap - pts));
-    if (r.alloy < alloyCost(c) + 10 || r.credits < creditCost(c) + 15 || queueWing(s, r, c)) break;
+    const cost = wingPrice(s, r, c);
+    if (r.alloy < cost.alloy + 10 || r.credits < cost.credits + 15 || queueWing(s, r, c)) break;
     pts += WING_COST[c];
   }
   if (r.alloy > 85 && r.credits > WORKS.credits + 30) {
@@ -99,26 +102,32 @@ function delegate(s: State, r: Realm): void {
 export function lordWish(s: State, r: Realm, id: number): 'tax' | 'council' | 'land' | 'gift' {
   const c = s.chars[id], l = r.lords[id];
   if (l.tax === 2 || (l.tax === 1 && has(c, 'greedy'))) return 'tax';
-  if (!c.council && (has(c, 'ambitious') || has(c, 'proud') || c.skills.charm + c.skills.guile > 11)) return 'council';
+  const sits = !!seatOf(r, id);
+  if (!sits && (has(c, 'ambitious') || has(c, 'proud') || c.skills.charm + c.skills.guile > 11)) return 'council';
   if (l.tax === 1) return 'tax';
-  return c.council ? 'gift' : 'council';
+  return sits ? 'gift' : 'council';
 }
 export function satisfy(s: State, r: Realm, id: number, wish: string): void {
   const c = s.chars[id], l = r.lords[id];
   if (wish === 'tax') l.tax = Math.max(0, l.tax - 1);
-  if (wish === 'council') c.council = true;
+  if (wish === 'council') { const p = freeSeats(s, r, c)[0] ?? POST_IDS.slice().sort((a, b) => c.skills[POSTS[b].skill] - c.skills[POSTS[a].skill])[0]; seat(s, r, p, id); }
   if (wish === 'gift') r.credits -= 80;
   remember(s, c, ruler(s, r), 20, 'Listened when I spoke up', 8);
   l.plot = Math.min(l.plot, 10);
   l.asked = s.day;
 }
 export function rebels(s: State, r: Realm, lead: number): number[] {
-  const others = Object.keys(r.lords).map(Number).filter(id => id !== lead && (loyalty(s, r, id) < 0 || r.lords[id].plot > 45));
+  // The unhappy, and friends of the leader who are not happy enough to refuse.
+  const others = Object.keys(r.lords).map(Number).filter(id => {
+    if (id === lead) return false;
+    const v = loyalty(s, r, id);
+    return v < 0 || r.lords[id].plot > 45 || (v < 35 && opinion(s, s.chars[id], s.chars[lead]) >= TIE);
+  });
   return [lead, ...others];
 }
 
 function plots(s: State, r: Realm): void {
-  const watch = r.id === s.player ? 1 / (1 + 0.35 * doneMods(s, 'guard')) : 1;
+  const watch = (r.id === s.player ? 1 / (1 + 0.35 * doneMods(s, 'guard')) : 1) * (1 - 0.05 * (seated(s, r, 'spy')?.skills.guile ?? 0));
   for (const key in r.lords) {
     const id = Number(key), l = r.lords[id], c = s.chars[id];
     if (!alive(c) || !l) continue;
@@ -169,7 +178,6 @@ export function installHooks(): void {
     const was = r.heir;
     r.heir = 0;
     r.reign = s.day;
-    next.council = false;
     inherit(s, dead, next);
     // Everyone re-reads the room.
     const eldest = children(s, dead).filter(c => !c.died && adult(s, c)).sort((a, b) => a.born - b.born)[0];
@@ -221,10 +229,13 @@ export function warGoal(s: State, r: number, n: number): Goal {
   return best < 0 ? { kind: 'fealty' } : { kind: 'claim', sys: best };
 }
 
+/** Above about 1.7 they start looking for a day to attack. */
 export function warWish(s: State, r: Realm, n: Realm): number {
   const a = ruler(s, r), b = ruler(s, n);
   if (allied(s, r.id, n.id) || hostage(s, r.id, n.id) || warBetween(s, r.id, n.id)) return -99;
-  let side = realmPower(s, n.id);
+  // They count what they can see on this border, and only a little of what is far away.
+  const gap = exposed(s, n.id, r.id);
+  let side = realmPower(s, n.id) * (1 - 0.6 * gap);
   for (const o of realmList(s)) if (o.id !== n.id && allied(s, o.id, n.id)) side += realmPower(s, o.id) * 0.5;
   const ratio = realmPower(s, r.id) / Math.max(200, side);
   let w = clamp((ratio - 1) * 2, -4, 2.2) - opinion(s, a, b) / 24;
@@ -240,7 +251,7 @@ export function warWish(s: State, r: Realm, n: Realm): number {
   // A house stripped to its station has nothing left worth a war.
   if (n.id === s.player && held(s, n.id).length === 1) w -= 4;
   w -= r.weary / 22 + warsOf(s, r.id).length * 3;
-  if (warsOf(s, n.id).length) w += 0.6;
+  if (warsOf(s, n.id).length) w += 0.6 * gap + 0.2;
   if (r.food + r.fuel < 60) w -= 1;
   const fit = s.fleets.filter(f => f.realm === r.id && !f.levy);
   if (!fit.length || fit.some(f => f.rout)) w -= 2;
@@ -287,7 +298,7 @@ function foreign(s: State, r: Realm): void {
     const v = warWish(s, r, n) + rnd(s) * 0.8;
     if (v > bv) { bv = v; best = n; }
   }
-  if (best && chance(s, 0.22)) declare(s, r.id, best.id);
+  if (best && chance(s, 0.16)) declare(s, r.id, best.id);
 }
 export function declare(s: State, r: number, n: number, goal = warGoal(s, r, n)): War | null {
   const w = startWar(s, r, n, goal);
@@ -368,52 +379,166 @@ function playerTerms(s: State, w: War, winner: number): Terms {
 
 // ---- Fleets ---------------------------------------------------------------------------
 
-const foesAt = (s: State, r: number, sys: number) => {
-  let p = 0;
-  for (const f of s.fleets) if (f.sys === sys && !f.rout && hostile(s, f.realm, r)) p += fleetPower(s, f);
-  return p;
-};
+/** Keep a sensible number of fleets: one per dangerous border, none too small to matter. */
+function organise(s: State, r: Realm): void {
+  const own = s.fleets.filter(f => f.realm === r.id && !f.levy && !f.rout).sort((a, b) => points(b.ships) - points(a.ships));
+  const total = own.reduce((n, f) => n + points(f.ships), 0);
+  const want = clamp(Math.floor(total / 550), 1, clamp(fronts(s, r.id).filter(f => f.state !== 'pact').length, 1, 5));
+  if (own.length < want) { const f = own.find(x => !x.path.length && wingCount(x) >= 4); if (f) halve(s, f); return; }
+  if (own.length <= want) return;
+  for (const f of own.slice().reverse()) {
+    const o = own.find(x => x !== f && x.sys === f.sys && !x.path.length && !f.path.length);
+    if (o) { joinFleets(s, o, f); return; }
+  }
+  // Nobody to join here: the smallest one goes looking for the largest.
+  const f = own[own.length - 1];
+  if (points(f.ships) < 300 && !f.path.length) go(s, f, own[0].sys);
+}
 
 export function fleetAI(s: State, r: Realm): void {
   const list = s.fleets.filter(f => f.realm === r.id && !f.rout && (auto(s, r) || f.auto));
   if (!list.length) return;
-  const foes = enemiesOf(s, r.id);
-  if (!foes.length) {
-    // Everyone home, one fleet out to claim empty space within reach.
-    const main = list.filter(f => !f.levy).sort((a, b) => points(b.ships) - points(a.ships))[0];
-    if (main && auto(s, r) && direct(s, r.id).length <= grip(s, r) + 1 && ready(s, main)) {
-      const open = s.systems.filter(y => !y.owner && !(y.id === s.told.nest && (s.told.nestHold ?? 0) > s.day) && near(s, y.id).some(n => s.systems[n].owner === r.id) && fleetPower(s, main) > 1.35 * foesAt(s, r.id, y.id));
-      const y = open.sort((a, b) => b.rich - a.rich || jumps(s, main.sys, a.id) - jumps(s, main.sys, b.id))[0];
-      if (y) { if (main.sys !== y.id || main.path.length) go(s, main, y.id); for (const f of list) if (f !== main) go(s, f, r.seat); return; }
-    }
-    for (const f of list) go(s, f, r.seat);
-    merge(s, r);
-    return;
-  }
-  const fit = list.filter(f => ready(s, f));
+  const foes = enemiesOf(s, r.id), fit = list.filter(f => ready(s, f)), m = strengthMap(s, r.id);
   for (const f of list) if (!fit.includes(f)) go(s, f, base(s, r, f));
   if (!fit.length) return;
-  const total = fit.reduce((n, f) => n + fleetPower(s, f), 0);
-  const wars = warsOf(s, r.id);
-  const lead = fit.sort((a, b) => points(b.ships) - points(a.ships))[0];
-  let best = -1, bv = -Infinity;
-  for (const y of s.systems) {
-    const there = foesAt(s, r.id, y.id);
-    const mineLost = y.owner === r.id && (y.occ > 0 || y.siege > 0 || there > 0);
-    const target = foes.includes(y.owner) && y.occ !== r.id && !(y.occ && !hostile(s, y.occ, r.id));
-    if (!mineLost && !target && !there) continue;
-    if (there > total * (mineLost ? 1.15 : 0.95)) continue;
-    const goal = wars.some(w => w.goal.kind === 'claim' && w.goal.sys === y.id);
-    const d = route(s, lead.path[0] ?? lead.sys, y.id)?.length ?? 99;
-    const supplyLine = Math.min(6, jumps(s, r.seat, y.id));
-    let v = (mineLost ? 9 : 4) + (goal ? 6 : 0) + (y.id === r.seat && there ? 12 : 0) + y.rich - d * 1.8 - supplyLine * 0.6 - y.bastion * 1.2;
-    if (there) v += 3 * clamp(total / there - 1, 0, 1);
-    if (foes.includes(y.owner) && s.realms[y.owner].seat === y.id) v += total > 2 * realmPower(s, y.owner) ? 3 : -4;
-    if (lead.sys === y.id && y.siege > 0) v += 5;
-    if (v > bv) { bv = v; best = y.id; }
+  const free = new Set(fit);
+  const send = (f: Fleet, to: number) => { free.delete(f); go(s, f, to); };
+  if (!foes.length) {
+    // Raiders in our space, then empty systems worth claiming, then a fleet for every border.
+    answerRaids(s, r, free, m.at, send);
+    if (auto(s, r) && direct(s, r.id).length <= grip(s, r) + 1 && r.alloy > CLAIM.alloy + 25 && r.credits > CLAIM.credits + 10) {
+      const open = s.systems.filter(y => !y.owner && !(y.id === s.told.nest && (s.told.nestHold ?? 0) > s.day) && near(s, y.id).some(n => s.systems[n].owner === r.id)).sort((a, b) => b.rich - a.rich);
+      // The smallest fleet that can do it goes, so the big ones keep watch.
+      const small = [...free].filter(f => !f.levy).sort((a, b) => points(a.ships) - points(b.ships));
+      for (const y of open) { const f = small.find(x => fleetPower(s, x) > 1.35 * m.near(y.id)); if (f) { send(f, y.id); break; } }
+    }
+    stand(s, r, free, send);
+    return;
   }
-  // Nothing we can win: stand on the home station and refit.
-  for (const f of fit) go(s, f, best >= 0 ? best : r.seat);
+  // At war. Somebody still has to watch the neighbours who would love to see an open border.
+  if (fit.length > 1) {
+    const lurk = fronts(s, r.id).find(f => !foes.includes(f.foe) && f.state !== 'pact' && f.threat > 500 && opinion(s, ruler(s, s.realms[f.foe]), ruler(s, r)) < 20);
+    if (lurk) {
+      const small = [...free].filter(f => !f.levy).sort((a, b) => points(a.ships) - points(b.ships))[0];
+      if (small && points(small.ships) < fit.reduce((n, f) => n + points(f.ships), 0) * 0.45) { answerRaids(s, r, new Set([small]), m.at, send); if (free.has(small)) send(small, lurk.key); }
+    }
+  }
+  campaign(s, r, foes, free, m, send);
+}
+
+function answerRaids(s: State, r: Realm, free: Set<Fleet>, at: Map<number, number>, send: (f: Fleet, to: number) => void): void {
+  for (const y of s.systems) {
+    if (y.owner !== r.id || !at.get(y.id)) continue;
+    const f = [...free].filter(x => fleetPower(s, x) > 1.15 * at.get(y.id)! && jumps(s, x.sys, y.id) <= 5).sort((a, b) => jumps(s, a.sys, y.id) - jumps(s, b.sys, y.id))[0];
+    if (f) send(f, y.id);
+  }
+}
+/** Peace: the most exposed border gets the nearest fleet, and so on. */
+function stand(s: State, r: Realm, free: Set<Fleet>, send: (f: Fleet, to: number) => void): void {
+  for (const f of [...free]) if (f.levy) send(f, r.seat);
+  for (const b of fronts(s, r.id).filter(x => x.state !== 'pact').sort((a, c) => c.threat - a.threat)) {
+    const f = [...free].sort((a, c) => jumps(s, a.path[a.path.length - 1] ?? a.sys, b.key) - points(a.ships) / 400 - (jumps(s, c.path[c.path.length - 1] ?? c.sys, b.key) - points(c.ships) / 400))[0];
+    if (!f) return;
+    send(f, b.key);
+  }
+  for (const f of [...free]) send(f, r.seat);
+}
+
+/**
+ * War. Every fleet that can win somewhere alone goes and does it, so one big enemy stack
+ * is answered in several places at once. What no single fleet can beat is met together:
+ * they gather in the systems around it and strike from every side on the same day.
+ */
+function campaign(s: State, r: Realm, foes: number[], free: Set<Fleet>, m: ReturnType<typeof strengthMap>, send: (f: Fleet, to: number) => void): void {
+  const wars = warsOf(s, r.id);
+  const goals = new Set(wars.map(w => (w.goal.kind === 'claim' ? w.goal.sys : -1)));
+  const list: { id: number; there: number; around: number; v: number; ours: boolean }[] = [];
+  for (const y of s.systems) {
+    const there = m.at.get(y.id) ?? 0;
+    const ours = y.owner === r.id && (y.occ > 0 || y.siege > 0 || there > 0);
+    const target = foes.includes(y.owner) && y.occ !== r.id && !(y.occ && !hostile(s, y.occ, r.id));
+    if (!ours && !target && !(there && y.owner !== 0 && foes.length)) continue;
+    const line = Math.min(8, jumps(s, r.seat, y.id));
+    if (line >= 8 && !ours && jumps(s, r.seat, y.id) > 14) continue;
+    let v = (ours ? 9 : 4) + (goals.has(y.id) ? 6 : 0) + (y.id === r.seat && there ? 12 : 0) + y.rich - line * 0.6 - y.bastion * 1.2;
+    if (foes.includes(y.owner) && s.realms[y.owner].seat === y.id) v -= 3;
+    list.push({ id: y.id, there, around: m.near(y.id), v, ours });
+  }
+  const taken = new Set<number>();
+  for (const f of [...free].sort((a, b) => points(b.ships) - points(a.ships))) {
+    const p = fleetPower(s, f);
+    let best = -1, bv = -2;
+    for (const t of list) {
+      if (taken.has(t.id) || t.around > p * (t.ours ? 1 : 0.85)) continue;
+      const v = t.v - jumps(s, f.path[0] ?? f.sys, t.id) * 1.6 + (f.sys === t.id && s.systems[t.id].siege > 0 ? 6 : 0) + (t.there ? 2 : 0);
+      if (v > bv) { bv = v; best = t.id; }
+    }
+    if (best >= 0) { taken.add(best); send(f, best); }
+  }
+  if (!free.size) return;
+  // The rest act as one, coming from different sides.
+  const pool = [...free], total = pool.reduce((n, f) => n + fleetPower(s, f), 0) * (pool.length > 1 ? 1.08 : 1);
+  const lead = pool.sort((a, b) => points(b.ships) - points(a.ships))[0];
+  const goal = list.filter(t => t.around <= total * (t.ours ? 1.1 : 0.95)).sort((a, b) => b.v - jumps(s, lead.sys, b.id) * 1.8 - (a.v - jumps(s, lead.sys, a.id) * 1.8))[0];
+  if (!goal) { for (const f of pool) send(f, s.systems[r.seat].occ ? base(s, r, f) : r.seat); return; }
+  const spots = near(s, goal.id).filter(q => !m.at.get(q)), used = new Set<number>();
+  if (!spots.length || pool.length === 1) { for (const f of pool) send(f, goal.id); return; }
+  let ready2 = 0;
+  for (const f of pool) if (!f.path.length && (f.sys === goal.id || spots.includes(f.sys))) ready2 += fleetPower(s, f);
+  if (ready2 >= Math.min(total * 0.8, goal.around * 1.35)) { const f = pool.find(x => !x.path.length && spots.includes(x.sys)) ?? lead; send(f, goal.id); for (const o of pool) if (o !== f && !(spots.includes(o.sys) && !o.path.length)) send(o, goal.id); return; }
+  for (const f of pool) {
+    const q = spots.slice().sort((a, b) => jumps(s, f.sys, a) + (used.has(a) ? 2 : 0) - jumps(s, f.sys, b) - (used.has(b) ? 2 : 0))[0];
+    used.add(q); send(f, q);
+  }
+}
+
+/**
+ * Raiders look for space nobody is watching: no fleet within three jumps. They burn a
+ * works and go. A fleet on guard anywhere near keeps them away without lifting a finger.
+ */
+function raiders(s: State): void {
+  const pirates = Object.values(s.realms).find(r => r.reaver);
+  if (!pirates) return;
+  for (const f of s.fleets.slice()) {
+    if (!f.until || s.day < f.until) continue;
+    const y = s.systems[f.sys], r = s.realms[y.owner];
+    s.fleets = s.fleets.filter(x => x !== f);
+    if (!r || r.reaver || f.path.length) continue;
+    y.pile = 0;
+    if (y.works > 0) y.works--;
+    const c = s.chars[y.lord];
+    if (c && r.lords[c.id]) remember(s, c, ruler(s, r), -10, `Raiders burned ${y.name} and nobody came`, 6);
+    log(s, 'war', `Raiders strip ${y.name} and vanish. No fleet came.`, r.id === s.player);
+  }
+  if (!chance(s, Math.min(0.5, s.systems.length / 400))) return;
+  const hit = s.systems.filter(y => {
+    const r = s.realms[y.owner];
+    if (!r?.alive || r.reaver || y.id === r.seat || y.occ || (r.id === s.player && !s.autopilot && (s.day < 78 * YEAR || (s.told.raid ?? 0) > s.day))) return false;
+    return !s.fleets.some(f => !f.rout && !s.realms[f.realm].reaver && (f.realm === r.id || allied(s, f.realm, r.id)) && jumps(s, f.sys, y.id) <= COVER);
+  });
+  if (!hit.length) return;
+  const y = hit[Math.floor(rnd(s) * hit.length)];
+  const from = s.systems.filter(q => !q.owner && jumps(s, q.id, y.id) <= 5).sort((a, b) => jumps(s, a.id, y.id) - jumps(s, b.id, y.id))[0];
+  if (!from) return;
+  const f = makeFleet(s, pirates.id, from.id, buildWings('swarm', 260 + rnd(s) * 260), { name: `${from.name} Raiders`, until: s.day + 55 });
+  orderFleet(s, f, y.id);
+  if (y.owner !== s.player) return;
+  s.told.raid = s.day + 2 * YEAR;
+  log(s, 'war', `Raiders are heading for ${y.name}. They picked it because no fleet of yours is near.`, true);
+}
+/** You told a lord a fleet would come. Did it? */
+function promises(s: State): void {
+  const r = s.realms[s.player];
+  for (const k in s.told) {
+    if (!k.startsWith('promise') || s.told[k] > s.day) continue;
+    const id = Number(k.slice(7)), c = s.chars[id], due = s.told[k];
+    delete s.told[k];
+    if (!due || !c || !r.lords[id]) continue;
+    const lands = s.systems.filter(y => y.lord === id).map(y => y.id);
+    const kept = s.fleets.some(f => f.realm === r.id && !f.levy && nearest(s, f.sys, lands) <= COVER);
+    remember(s, c, ruler(s, r), kept ? 20 : -26, kept ? 'Sent the fleet you promised' : 'Promised a fleet and sent nothing', 10);
+    log(s, 'realm', kept ? `${c.name} sees your ships overhead and believes you.` : `${c.name} waited for the fleet you promised. It never came.`, true);
+  }
 }
 const ready = (s: State, f: Fleet) => {
   let full = 0;
@@ -431,15 +556,12 @@ function go(s: State, f: Fleet, to: number): void {
   const end = f.path.length ? f.path[f.path.length - 1] : f.sys;
   if (end !== to) orderFleet(s, f, to);
 }
-function merge(s: State, r: Realm): void {
-  const home = s.fleets.filter(f => f.realm === r.id && !f.levy && !f.path.length && f.sys === r.seat);
-  if (home.length < 3 && !(home.length === 2 && points(home[1].ships) < 400)) return;
-  joinFleets(s, home[0], home[home.length - 1]);
-}
 export function joinFleets(s: State, a: Fleet, b: Fleet): void {
   a.wings = a.wings.map((n, c) => n + b.wings[c]);
   a.ships = a.ships.map((n, c) => n + b.ships[c]);
   a.supply += b.supply;
+  const pa = points(a.ships), pb = points(b.ships);
+  a.worn = (a.worn * (pa - pb) + b.worn * pb) / Math.max(1, pa);
   if (!s.chars[a.cmd]) a.cmd = b.cmd;
   for (const p of s.station.people) if (p.fleet === b.id) p.fleet = a.id;
   s.fleets = s.fleets.filter(f => f !== b);
@@ -455,7 +577,7 @@ function league(s: State): void {
   if (s.league) {
     const L = s.league, t = s.realms[L.target];
     L.members = L.members.filter(m => s.realms[m]?.alive && !allied(s, m, L.target));
-    if (!t?.alive || L.members.length < 2 || share(s, L.target) < 0.24) {
+    if (!t?.alive || L.members.length < 2 || share(s, L.target) < towering(s) * 0.72) {
       if (!s.wars.some(w => w.goal.kind === 'league')) { log(s, 'world', `The League against ${t.name} comes apart.`, true); s.league = null; s.told.league = s.day + 3 * YEAR; }
       return;
     }
@@ -467,24 +589,26 @@ function league(s: State): void {
       && !warBetween(s, L.leader, L.target) && chance(s, 0.3)) declare(s, L.leader, L.target, { kind: 'league' });
     return;
   }
-  if (all.length < 4 || share(s, top.id) < 0.34 || (s.told.league ?? 0) > s.day) return;
+  if (all.length < 4 || share(s, top.id) < towering(s) || (s.told.league ?? 0) > s.day) return;
   const next = realmPower(s, all.filter(r => r !== top).sort((a, b) => realmPower(s, b.id) - realmPower(s, a.id))[0].id);
   if (realmPower(s, top.id) < next * 1.15) return;
   const boss = ruler(s, top);
-  const afraid = all.filter(r => r !== top && !allied(s, r.id, top.id) && !hostage(s, r.id, top.id) && (r.id !== s.player || s.autopilot) && opinion(s, ruler(s, r), boss) < 25);
+  // Only those close enough to be next.
+  const close = new Set(neighbours(s, top.id).flatMap(n => [n, ...neighbours(s, n)]));
+  const afraid = all.filter(r => r !== top && close.has(r.id) && !allied(s, r.id, top.id) && !hostage(s, r.id, top.id) && (r.id !== s.player || s.autopilot) && opinion(s, ruler(s, r), boss) < 25);
   if (afraid.length < 2) return;
   const lead = afraid.sort((a, b) => ruler(s, b).skills.guile * 3 - opinion(s, ruler(s, b), boss) - (ruler(s, a).skills.guile * 3 - opinion(s, ruler(s, a), boss)))[0];
   s.league = { target: top.id, leader: lead.id, members: afraid.map(r => r.id), since: s.day };
   log(s, 'world', `${fullName(s, ruler(s, lead))} gathers a League against ${top.name}: ${afraid.map(r => r.name).join(', ')}.`, true);
   if (s.autopilot) return;
   if (top.id === s.player) queueEvent(s, 'leagueAgainst', { leader: lead.id });
-  else queueEvent(s, 'leagueInvite', { leader: lead.id, target: top.id });
+  else if (close.has(s.player)) queueEvent(s, 'leagueInvite', { leader: lead.id, target: top.id });
 }
 
 function smallHouses(s: State): void {
   for (const r of realmList(s)) {
     if (r.id === s.player || held(s, r.id).length > 2 || warsOf(s, r.id).length || s.day - r.born < 4 * YEAR) continue;
-    if (realmList(s).length <= 4) return;
+    if (realmList(s).length <= Math.max(4, s.houses * 0.55)) return;
     const boss = ruler(s, r), mine = realmPower(s, r.id);
     const big = neighbours(s, r.id).map(id => s.realms[id]).filter(n => realmPower(s, n.id) > 2.6 * mine && opinion(s, boss, ruler(s, n)) > -25)
       .sort((a, b) => opinion(s, boss, ruler(s, b)) - opinion(s, boss, ruler(s, a)))[0];
@@ -524,7 +648,7 @@ export function defect(s: State, sys: number): void {
     for (const q of s.systems) if (q.lord === id && q.owner !== me.id) q.lord = 0;
     for (const f of s.fleets.slice()) if (f.levy === id) { l.guard += points(f.ships); s.fleets = s.fleets.filter(x => x !== f); }
     const c = s.chars[id];
-    for (const o of court(s, old.id)) if (o.id === id || (o.spouse === id && !old.lords[o.id] && old.ruler !== o.id) || ((o.father === id || o.mother === id) && !old.lords[o.id] && old.ruler !== o.id)) { o.realm = me.id; o.council = false; }
+    for (const o of court(s, old.id)) if (o.id === id || (o.spouse === id && !old.lords[o.id] && old.ruler !== o.id) || ((o.father === id || o.mother === id) && !old.lords[o.id] && old.ruler !== o.id)) { o.realm = me.id; }
     me.lords[id] = { ...l, plot: 0, asked: 0 };
     remember(s, c, ruler(s, me), 25, 'Took me in against my old liege', 15);
     remember(s, ruler(s, old), c, -30, 'Went over to another house', 15);
@@ -559,10 +683,12 @@ export function politicsTick(s: State): void {
   for (const r of realmList(s)) {
     if (day % 3 === r.id % 3) fleetAI(s, r);
     if (day % 30 === r.id % 30) {
-      if (auto(s, r)) { delegate(s, r); build(s, r); foreign(s, r); tuneTaxes(s, r); }
+      if (auto(s, r)) { delegate(s, r); organise(s, r); build(s, r); foreign(s, r); tuneTaxes(s, r); }
       if (r.alive) plots(s, r);
     }
   }
+  if (day % 2 === 0) guardTick(s);
+  if (day % 30 === 19) { raiders(s); promises(s); }
   if (day % 10 === 0) peaceTalks(s);
   if (day % 30 === 11) league(s);
   if (day % 60 === 23) { smallHouses(s); comeback(s); }
@@ -572,6 +698,16 @@ export function politicsTick(s: State): void {
 /** Anyone who died, was taken or changed sides gives up their command. Runs last each day. */
 export function commandTick(s: State): void {
   const day = Math.floor(s.day);
+  for (const id in s.realms) {
+    const r = s.realms[id];
+    if (!r.alive || r.reaver) continue;
+    for (const p of POST_IDS) {
+      const c = seated(s, r, p);
+      if (r.council[p] && (!c || c.id === r.ruler || !adult(s, c))) r.council[p] = 0;
+      // Other houses fill their seats by themselves.
+      if (!r.council[p] && auto(s, r) && day % 30 === r.id % 30) { const b = bestFor(s, r, p); if (b) r.council[p] = b.id; }
+    }
+  }
   for (const f of s.fleets) {
     const c = s.chars[f.cmd], r = s.realms[f.realm];
     const fit = (x: Char | undefined) => alive(x) && x.realm === f.realm && !x.heldBy && adult(s, x);

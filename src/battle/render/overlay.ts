@@ -192,20 +192,21 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, world: World, cam: Ca
     for (const f of world.fleets) {
       const b = fleetBanner(f, cam);
       if (!b) continue;
-      const bx = b.x - FLEET_W / 2, by = b.y - FLEET_H / 2;
+      const label = `${f.name.replace(' Fleet', '')} · ${b.alive.toLocaleString('en-US')}`, wide = Math.max(FLEET_W, ctx.measureText(label).width + 12);
+      const bx = b.x - wide / 2, by = b.y - FLEET_H / 2;
       const selected = f.squads.some(s => s.selected);
       ctx.fillStyle = `rgba(${TEAM_CSS[f.team]},0.88)`;
-      ctx.fillRect(bx, by, FLEET_W, FLEET_H);
+      ctx.fillRect(bx, by, wide, FLEET_H);
       ctx.fillStyle = 'rgba(5,10,20,0.95)';
-      ctx.fillText(`${f.name.replace(' Fleet', '')} · ${b.alive.toLocaleString('en-US')}`, b.x, b.y + 0.5);
+      ctx.fillText(label, b.x, b.y + 0.5);
       const h = b.alive / Math.max(1, f.initial);
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.fillRect(bx, by + FLEET_H, FLEET_W, 3);
+      ctx.fillRect(bx, by + FLEET_H, wide, 3);
       ctx.fillStyle = h > 0.6 ? 'rgb(110,240,140)' : h > 0.3 ? 'rgb(250,210,90)' : 'rgb(255,90,80)';
-      ctx.fillRect(bx, by + FLEET_H, FLEET_W * h, 3);
+      ctx.fillRect(bx, by + FLEET_H, wide * h, 3);
       if (selected) {
         ctx.strokeStyle = '#fff';
-        ctx.strokeRect(bx - 1.5, by - 1.5, FLEET_W + 3, FLEET_H + 6);
+        ctx.strokeRect(bx - 1.5, by - 1.5, wide + 3, FLEET_H + 6);
       }
     }
   } else if (ba > 0.02) {
