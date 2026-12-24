@@ -77,7 +77,7 @@ acts.new = () => {
   save();
 };
 acts.close = () => close();
-acts.menu = () => open(() => `<h2>Menu</h2><p>The game saves itself in this browser. Space pauses, 1 to 5 switch screens, M shows the whole galaxy, H goes home, right click or Enter opens a world, G puts a fleet on guard, B builds ships, + and - change speed, Escape closes things.</p>
+acts.menu = () => open(() => `<h2>Menu</h2><p>The game saves itself in this browser. Space pauses, 1 to 5 switch screens, M shows the whole galaxy, H goes home, right click or Enter opens a world, T shows trade roads, G puts a fleet on guard, B builds ships, + and - change speed, Escape closes things.</p>
   <button class="opt" data-act="export"><b>Export save</b><small>A file you can keep or move</small></button><button class="opt" data-act="import"><b>Load a file</b></button>
   <button class="opt" data-act="title"><b>Back to the title</b></button><div class="row end wrap">${btn('Close', 'close', '', { cls: 'primary' })}</div>`, 'small');
 acts.title = () => { save(); G.playing = false; $('game').classList.add('hidden'); title(); };
@@ -228,6 +228,7 @@ addEventListener('keydown', e => {
   else if (k === 'Enter' && G.screen === 'map' && G.sys >= 0) acts.enter(String(G.sys), '');
   else if (k === 'g') acts.guard(String(G.fleet), '');
   else if (k === 'b') acts.yard('', '');
+  else if (k === 't') { acts.screen('map', ''); map.roads = !map.roads; }
   else if (k === '+' || k === '=') G.speed = G.last = SP[Math.min(2, SP.indexOf(G.speed) + 1)];
   else if (k === '-') G.speed = SP[SP.indexOf(G.speed) - 1] ?? 0;
   else if (k === 'Escape') { if (G.modal?.free) close(); else if (G.screen === 'planet') G.screen = 'map'; else if (placing.kind) { placing.kind = ''; G.mod = 0; } else { G.sys = -1; G.fleet = 0; G.mod = 0; G.res = 0; } }

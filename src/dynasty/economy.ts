@@ -4,14 +4,13 @@
 
 import {
   JUMP, WING_COST, WING_SIZE, YEAR, alloyCost, allied, clamp, creditCost, direct, enemiesOf, hostile, jumps, log, near, points, route,
-  seated, shipCount, strain, supplyCap, wingCount,
+  TITAN, bulk, seated, shipCount, strain, supplyCap, titanRate,
   type Convoy, type Fleet, type Good, type Realm, type State, type Sys,
 } from './core.ts';
 import { bestCommander, buildWings, makeFleet } from './gen.ts';
 export { jumps };
 import { aboard, berths, doneMods, output } from './station.ts';
 import { fleetRoute, shut } from './worlds.ts';
-import { TRIBUTE } from './vassals.ts';
 
 export const VALUE: Record<Good, number> = { food: 0.8, ore: 0.9, fuel: 1, trade: 1.7 };
 /** Market prices per unit. Free traders always deal, never kindly. */
@@ -19,12 +18,16 @@ export const BUY = { food: 1.5, ore: 1.7, fuel: 1.9, alloy: 3.4 };
 export const SELL = { food: 0.4, ore: 0.45, fuel: 0.5, alloy: 1 };
 export type Ware = keyof typeof BUY;
 export const LOT = 20;
+/** Traders carry only so much: every lot bought in a hurry makes the next one 6% dearer, and it takes 4 days for that to wear off. */
+export const scarce = (s: State, r: Realm, g: Ware) => Math.max(0, (s.told[`lots${r.id}${g}`] ?? 0) - s.day) / 4;
+export const lotPrice = (s: State, r: Realm, g: Ware, buy: boolean) => Math.round(LOT * (buy ? BUY[g] * (1 + 0.06 * scarce(s, r, g)) : SELL[g]));
 export function trade(s: State, r: Realm, g: Ware, buy: boolean): string {
   if (s.systems[r.seat].occ) return 'No trader docks under occupation';
-  const c = Math.round(LOT * (buy ? BUY : SELL)[g]);
+  const c = lotPrice(s, r, g, buy);
   if (buy ? r.credits < c : r[g] < LOT) return buy ? `Needs ${c} credits` : `Needs ${LOT} to sell`;
   r.credits += buy ? -c : c;
   r[g] += buy ? LOT : -LOT;
+  if (buy) s.told[`lots${r.id}${g}`] = Math.max(s.day, s.told[`lots${r.id}${g}`] ?? 0) + 4;
   return '';
 }
 export const LOAD = 20;
@@ -40,7 +43,8 @@ export function yieldOf(s: State, y: Sys): number {
   const base = y.rich * 0.5 * (1 + 0.4 * y.works);
   const r = s.realms[y.owner];
   if (!r || r.reaver) return base;
-  return y.lord ? base : base / (1 + 0.35 * strain(s, r));
+  const all = base * (1 + (s.trade.market[r.id] ?? 0));
+  return y.lord ? all : all / (1 + 0.35 * strain(s, r));
 }
 
 /** Route price for freight: avoid enemies, prefer our own space. */
@@ -99,7 +103,7 @@ export function economyTick(s: State): void {
     const top = r.oath && !y.occ ? s.realms[r.liege] : undefined;
     if (top?.alive) {
       // The crown's share is paid before anything is stored.
-      const t = v * TRIBUTE[r.oath!.tax];
+      const t = v * r.oath!.dues;
       top.credits += t * VALUE[y.kind] * 0.9; v -= t;
     }
     if (y.occ) {
@@ -126,9 +130,9 @@ export function economyTick(s: State): void {
     const besieged = s.systems[r.seat].occ > 0;
     let wings = 0;
     let pts = 0;
-    for (const f of s.fleets) if (f.realm === r.id && !f.levy) { wings += wingCount(f); pts += points(f.ships); }
+    for (const f of s.fleets) if (f.realm === r.id && !f.levy) { wings += bulk(f); pts += points(f.ships); }
     r.peak = Math.max(pts, r.peak * 0.9995);
-    r.credits += 0.7 - wings * 0.055 - r.haulers * 0.03;
+    r.credits += 0.7 - wings * 0.055 - r.haulers * 0.03 + (besieged ? 0 : s.trade.pay[r.id] ?? 0) + (s.trade.toll[r.id] ?? 0);
     r.weary = clamp(r.weary - (enemiesOf(s, r.id).length ? 0.01 : 0.12), 0, 100);
     if (r.id === s.player) {
       // Player station: residents turn stores into alloy and food.
@@ -283,7 +287,7 @@ export function atHome(s: State, f: Fleet): boolean {
   const y = s.systems[f.sys];
   return (y.owner === f.realm && !y.occ) || y.occ === f.realm || allied(s, y.owner, f.realm);
 }
-export const appetite = (s: State, f: Fleet) => wingCount(f) * (atHome(s, f) ? 0.03 : 0.08) * (f.path.length ? 1.3 : 1);
+export const appetite = (s: State, f: Fleet) => bulk(f) * (atHome(s, f) ? 0.03 : 0.08) * (f.path.length ? 1.3 : 1);
 export const enemyHere = (s: State, f: Fleet) => s.fleets.some(o => o.sys === f.sys && !o.path.length && !o.rout && hostile(s, o.realm, f.realm));
 
 function supplyTick(s: State): void {
@@ -295,10 +299,10 @@ function supplyTick(s: State): void {
     if (f.worn > 0) f.worn = Math.max(0, f.worn - (f.path.length ? 0.002 : f.sys === r.seat || depotFor(s, f) ? 0.014 : atHome(s, f) ? 0.008 : 0.003) * (1 + 0.06 * (seated(s, r, 'marshal')?.skills.command ?? 0)));
     const need = supplyCap(f) - f.supply;
     if (need > 1 && !f.path.length) {
-      if (fedHere(s, f)) f.supply += drawSupply(r, Math.min(need, wingCount(f)));
+      if (fedHere(s, f)) f.supply += drawSupply(r, Math.min(need, bulk(f)));
       else {
         const d = depotFor(s, f);
-        if (d) { const n = Math.min(need, d.depot, wingCount(f)); d.depot -= n; f.supply += n; }
+        if (d) { const n = Math.min(need, d.depot, bulk(f)); d.depot -= n; f.supply += n; }
       }
     }
     if (f.supply <= 0) {
@@ -411,7 +415,9 @@ export function emergency(s: State, r: Realm): boolean {
 /** Too few people aboard to spare any: wings get a hired crew instead, for a little more. */
 export const HIRED = 15;
 export const shortHanded = (s: State, r: Realm) => r.id === s.player && !s.autopilot && aboard(s).length <= 6;
-export const wingPrice = (s: State, r: Realm, cls: number) => { const k = emergency(s, r) ? 0.6 : 1; return { alloy: Math.round(alloyCost(cls) * k), credits: Math.round(creditCost(cls) * k) + (shortHanded(s, r) ? HIRED : 0) }; };
+/** Titans flying and in the yard. */
+export const titans = (s: State, r: Realm) => s.fleets.reduce((n, f) => n + (f.realm === r.id && !f.levy ? f.wings[TITAN] : 0), 0) + r.queue.filter(q => q.cls === TITAN).length;
+export const wingPrice = (s: State, r: Realm, cls: number) => { const k = (emergency(s, r) ? 0.6 : 1) * (cls === TITAN ? titanRate(titans(s, r)) : 1); return { alloy: Math.round(alloyCost(cls) * k), credits: Math.round(creditCost(cls) * k) + (shortHanded(s, r) ? HIRED : 0) }; };
 /** Without a shipyard the station crew still bolts ships together, slowly. */
 export const BY_HAND = 0.45;
 export const yardSpeed = (s: State, r: Realm) => (r.id === s.player ? Math.max(BY_HAND, output(s).yard) : 1 + direct(s, r.id).length * 0.15) * (emergency(s, r) ? 2 : 1);
@@ -474,11 +480,12 @@ function plan(s: State, r: Realm, more: number[]) {
   // Refits and thin ore eat into what the smelters make.
   const made = Math.max(0.15, output(s).melt * 0.8 * (r.ore > 8 ? 0.8 : 0.4));
   let pts = s.fleets.reduce((n, f) => n + (f.realm === r.id && !f.levy ? points(f.ships) : 0), 0), day = 0, paid = 0, alloy = 0, credits = 0;
+  let big = titans(s, r);
   const hurry = () => r.peak >= 500 && pts < r.peak * 0.5;
   for (const q of r.queue) { day += q.work / (fast * (hurry() ? 2 : 1)); pts += WING_COST[q.cls]; }
   [...r.orders, ...list].forEach((c, i) => {
-    const h = hurry(), al = Math.round(alloyCost(c) * (h ? 0.6 : 1));
-    if (i >= r.orders.length) { alloy += al; credits += Math.round(creditCost(c) * (h ? 0.6 : 1)) + hired; }
+    const h = hurry(), k = (h ? 0.6 : 1) * (c === TITAN ? titanRate(big++) : 1), al = Math.round(alloyCost(c) * k);
+    if (i >= r.orders.length) { alloy += al; credits += Math.round(creditCost(c) * k) + hired; }
     paid += al;
     day = Math.max(day, (paid - r.alloy) / made) + buildDays(c) / (fast * (h ? 2 : 1));
     pts += WING_COST[c];

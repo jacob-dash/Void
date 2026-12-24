@@ -1,9 +1,10 @@
 // The galaxy: systems, lanes, starting houses, and new sectors behind far gates.
 
 import {
-  OPPOSITE, YEAR, POSTS, chance, fullName, int, jumps, log, near, pick, rnd, wingCount, WING_COST, WING_SIZE,
+  OPPOSITE, YEAR, POSTS, chance, fullName, int, jumps, log, near, pick, rnd, bulk, WING_COST, WING_SIZE,
   type Char, type Dyn, type Fleet, type Good, type Motive, type Post, type Realm, type Skill, type State, type Sys,
 } from './core.ts';
+import { survey } from './trade.ts';
 import { birth, makeChar, marry, newDyn, newMinorDyn, remember } from './people.ts';
 import { assign, startStation } from './station.ts';
 
@@ -12,10 +13,10 @@ const ORD = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 
 
 /** Fleet recipes by house style: class weights. */
 export const DOCTRINE: Record<string, { name: string; w: Partial<Record<number, number>> }> = {
-  balanced: { name: 'Combined arms', w: { 1: 0.15, 2: 0.15, 3: 0.24, 4: 0.2, 5: 0.1, 7: 0.1, 8: 0.03, 9: 0.03 } },
+  balanced: { name: 'Combined arms', w: { 1: 0.12, 2: 0.14, 3: 0.27, 4: 0.24, 5: 0.08, 7: 0.1, 8: 0.03, 9: 0.02 } },
   swarm: { name: 'Swarm', w: { 1: 0.34, 2: 0.26, 3: 0.24, 4: 0.06, 7: 0.06, 8: 0.04 } },
-  battleline: { name: 'Battle line', w: { 1: 0.06, 2: 0.14, 3: 0.16, 4: 0.34, 5: 0.2, 8: 0.05, 9: 0.05 } },
-  carrier: { name: 'Carrier strike', w: { 1: 0.1, 2: 0.24, 3: 0.2, 4: 0.1, 7: 0.3, 8: 0.04, 9: 0.02 } },
+  battleline: { name: 'Battle line', w: { 1: 0.04, 2: 0.1, 3: 0.24, 4: 0.44, 5: 0.12, 8: 0.03, 9: 0.03 } },
+  carrier: { name: 'Carrier strike', w: { 1: 0.08, 2: 0.18, 3: 0.26, 4: 0.14, 7: 0.3, 8: 0.03, 9: 0.01 } },
   spearhead: { name: 'Titan spearhead', w: { 1: 0.06, 2: 0.18, 3: 0.16, 4: 0.18, 5: 0.18, 6: 0.18, 8: 0.03, 9: 0.03 } },
 };
 
@@ -47,7 +48,7 @@ export function makeFleet(s: State, realm: number, sys: number, wings: number[],
     const used = new Set(s.fleets.filter(x => x.realm === realm).map(x => x.name));
     f.name = ORD.map(n => `${n} Fleet`).find(n => !used.has(n)) ?? `Fleet ${f.id}`;
   }
-  f.supply = wingCount(f) * 3;
+  f.supply = bulk(f) * 3;
   s.fleets.push(f);
   return f;
 }
@@ -56,7 +57,7 @@ export function makeRealm(s: State, dyn: Dyn, o: Partial<Realm> = {}): Realm {
   const r: Realm = {
     id: s.next++, dyn: dyn.id, name: `House ${dyn.name}`, color: dyn.color || '#9aa2ad', ruler: 0, heir: 0, seat: -1,
     food: 60, ore: 40, fuel: 60, alloy: 60, credits: 160, haulers: 4, renown: 20, weary: 0, lords: {}, queue: [],
-    doctrine: pick(s, Object.keys(DOCTRINE)), alive: true, reaver: false, tributeTo: 0, tributeUntil: 0, from: 0, liege: 0, oath: null, orders: [], best: [], rally: -1, autoHaul: true,
+    doctrine: pick(s, Object.keys(DOCTRINE)), alive: true, reaver: false, tributeTo: 0, tributeUntil: 0, from: 0, liege: 0, oath: null, bloc: null, toll: 0, orders: [], best: [], rally: -1, autoHaul: true,
     lastWar: -9999, born: s.day, reign: s.day, council: { marshal: 0, steward: 0, envoy: 0, spy: 0 }, peak: 0, ...o,
   };
   s.realms[r.id] = r;
@@ -177,8 +178,8 @@ export interface NewGame { seed: number; house?: string; color?: string; autopil
 export function newState(o: NewGame): State {
   const z = SIZES[o.size ?? 'large'];
   const s: State = {
-    v: 4, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
-    fleets: [], convoys: [], wars: [], pacts: [], league: null, station: { mods: [], people: [], nextArrival: 0, rates: {}, strike: 0 },
+    v: 5, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
+    fleets: [], convoys: [], wars: [], pacts: [], league: null, trade: { day: 0, routes: [], pay: {}, toll: {}, grudge: {}, market: {} }, station: { mods: [], people: [], nextArrival: 0, rates: {}, strike: 0 },
     events: [], log: [], battle: null, sectors: 1, houses: z.houses, lastStory: 0, told: {}, autopilot: !!o.autopilot, goals: {},
   };
   const wide = 92 * Math.sqrt(z.systems);
@@ -254,6 +255,7 @@ export function newState(o: NewGame): State {
   for (const f of [pf, watch]) f.wings.forEach((n, c) => { for (let k = 0; k < n; k++) { const q = crew.shift(); if (q) { q.fleet = f.id; q.cls = c; } } });
   assign(s);
   s.lastStory = s.day - 8;
+  survey(s);
 
   // Reavers squat on empty systems, weakest next to the player.
   const empty = s.systems.filter(y => y.owner === 0).sort((a, b) => b.rich - a.rich);

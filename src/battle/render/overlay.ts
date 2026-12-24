@@ -4,6 +4,7 @@
 import { SHIP_DEFS } from '../sim/defs.ts';
 import { ORDER_ATTACK, ORDER_MOVE, computeLayout, type Fleet, type Squad, type World } from '../sim/world.ts';
 import { JUMP_CHARGE } from '../sim/orders.ts';
+import { FRINGE } from '../sim/step.ts';
 import { PING_ATTACK, PING_JUMP, type UIState } from '../ui/commands.ts';
 import type { Camera } from './camera.ts';
 
@@ -90,6 +91,14 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, world: World, cam: Ca
   ctx.strokeStyle = 'rgba(200,180,150,0.16)';
   ctx.lineWidth = 1;
   ctx.strokeRect(cam.sx(0), cam.sy(0), world.width * z, world.height * z);
+
+  // The rim: ships in here get no shields back and take heavier hits.
+  const rim = FRINGE * z, rx = cam.sx(0), ry = cam.sy(0), rw = world.width * z, rh = world.height * z;
+  ctx.fillStyle = 'rgba(224,108,108,0.05)';
+  ctx.fillRect(rx, ry, rw, rim); ctx.fillRect(rx, ry + rh - rim, rw, rim); ctx.fillRect(rx, ry + rim, rim, rh - rim * 2); ctx.fillRect(rx + rw - rim, ry + rim, rim, rh - rim * 2);
+  ctx.setLineDash([4, 8]); ctx.strokeStyle = 'rgba(224,108,108,0.28)'; ctx.strokeRect(rx + rim, ry + rim, rw - rim * 2, rh - rim * 2); ctx.setLineDash([]);
+  ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(224,140,130,0.6)';
+  ctx.fillText('DEBRIS: NO SHIELDS, HEAVIER HITS', rx + rw / 2, Math.max(ry + 8, Math.min(ry + rim - 18, 156))); ctx.fillText('DEBRIS: NO SHIELDS, HEAVIER HITS', rx + rw / 2, ry + rh - 20);
 
   // Deployment zone: everything past the line is off limits until the battle starts.
   if (ui.deploying) {

@@ -15,6 +15,8 @@ import { kill, loyaltyReasons, marry, memNow, newMinorDyn, makeChar, opinion, re
 import { aboard, mood, newResident, stationThought } from './station.ts';
 import { hostage, joinWar, makePeace, release, secede, startWar, termCost, type Terms } from './war.ts';
 import { defect, rebels, satisfy } from './politics.ts';
+import { CHARTER_YEARS, blocName, blocRatio, grantCharter, riseUp, splitBloc, splitCost } from './compact.ts';
+import { setToll } from './trade.ts';
 import { WISH, breakAway, easeOath, letGo, oathReasons, unbind, type Wish } from './vassals.ts';
 
 export interface Opt { label: string; hint?: string; off?: string; go: () => void }
@@ -25,6 +27,9 @@ const N = (s: State, c: Char) => fullName(s, c);
 const boss = (s: State) => ruler(s, me(s));
 const they = (c: Char) => (c.fem ? 'she' : 'he');
 const them = (c: Char) => (c.fem ? 'her' : 'him');
+/** "A, B and C", or "A, B and 4 others". */
+const crowd = (a: string[]) => (a.length > 4 ? `${a.slice(0, 3).join(', ')} and ${a.length - 3} others` : a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] ?? '');
+const against = (q: number) => (q >= 1.5 ? `${q >= 5 ? 'many' : Math.round(q)} times` : `${Math.round(q * 100)}% of`);
 const their = (c: Char) => (c.fem ? 'her' : 'his');
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const id = (d: Ev['d'], k: string) => Number(d[k]);
@@ -52,6 +57,47 @@ export const EVENTS: Record<string, Maker> = {
         { label: 'Talk it through', hint: boss(s).skills.charm >= 6 ? `Your charm (${boss(s).skills.charm}) buys you some time.` : `Your charm (${boss(s).skills.charm}) is below 6. It will not help much.`, go: () => { const ok = boss(s).skills.charm >= 6; v.oath!.plot = ok ? 25 : 80; remember(s, c, boss(s), ok ? 10 : -4, ok ? 'Heard me out' : 'Fobbed me off', 5); } },
         { label: 'Let them go in peace', hint: 'They become a free realm and remember it kindly.', go: () => letGo(s, v) },
         { label: 'Remind them who wears the crown', hint: 'They break away, and that is a war.', go: () => breakAway(s, v, true) },
+      ],
+    };
+  },
+  blocNew(s, d) {
+    const b = me(s).bloc, l = s.realms[id(d, 'leader')];
+    if (!b || !l?.alive || l.liege !== s.player) return null;
+    const all = b.members.map(x => s.realms[x]);
+    return {
+      title: 'Your vassals are talking', tone: 'court', faces: all.slice(0, 3).map(r => r.ruler),
+      text: `${crowd(all.map(r => N(s, ruler(s, r))))} met at ${s.systems[l.seat].name}, and nobody invited you. They call it the ${blocName(s, me(s))}. Together they have ${against(blocRatio(s, me(s)))} the strength you could count on. Once they feel strong enough they will come to you with one demand for all of them.`,
+      opts: [
+        { label: 'Let them talk', hint: 'Keep a fleet close, ease an oath, or win one of them over. The Court screen shows how far they are.', go: () => {} },
+        { label: `Buy ${ruler(s, l).name} off`, hint: `${splitCost(s, me(s))} credits. The others will never trust ${them(ruler(s, l))} again.`, off: me(s).credits < splitCost(s, me(s)) ? 'You cannot afford it' : '', go: () => splitBloc(s, me(s)) },
+      ],
+    };
+  },
+  blocAsk(s) {
+    const r = me(s), b = r.bloc;
+    if (!b || !s.realms[b.leader]?.alive) return null;
+    const l = ruler(s, s.realms[b.leader]), all = b.members.map(x => s.realms[x]), cost = splitCost(s, r);
+    return {
+      title: `The ${blocName(s, r)} makes its demand`, tone: 'court', faces: [l.id, ...all.filter(x => x.ruler !== l.id).slice(0, 2).map(x => x.ruler)],
+      text: `${N(s, l)} speaks for ${crowd(all.map(x => x.name))}. They want a charter: light tribute, no wars but those where you are attacked, the right to wage their own, and your word that no vassal is drawn into your realm for ${CHARTER_YEARS} years. Together they have ${against(blocRatio(s, r))} the strength you could count on.`,
+      opts: [
+        { label: 'Sign the charter', hint: `They get all of it, and will not band together again for ${CHARTER_YEARS} years.`, go: () => grantCharter(s, r) },
+        { label: `Buy ${l.name} off`, hint: `${cost} credits, and the rest lose their voice.`, off: r.credits < cost ? 'You cannot afford it' : '', go: () => splitBloc(s, r) },
+        { label: 'Refuse', hint: 'They all break away together, and that is a war.', go: () => riseUp(s, r) },
+      ],
+    };
+  },
+  lanesAsk(s, d) {
+    const l = s.realms[id(d, 'leader')], r = me(s);
+    if (!l?.alive || !s.league || s.league.target !== s.player || r.toll !== 2) return null;
+    const all = s.league.members.map(x => s.realms[x]);
+    return {
+      title: 'Open the lanes', tone: 'war', faces: all.slice(0, 3).map(x => x.ruler),
+      text: `Your gates are shut and the trade of ${crowd(all.map(x => x.name))} is rotting on the docks. ${N(s, ruler(s, l))} speaks for all of them: open, or they will open the gates themselves.`,
+      opts: [
+        { label: 'Open the gates to all', hint: 'The coalition goes home, and thanks you.', go: () => { setToll(s, r, 0); s.league = null; s.told.league = s.day + 3 * YEAR; for (const x of all) remember(s, ruler(s, x), boss(s), 12, 'Opened the lanes when we asked', 8); } },
+        { label: 'Open them, for a toll', hint: 'The coalition goes home, grumbling.', go: () => { setToll(s, r, 1); s.league = null; s.told.league = s.day + 3 * YEAR; } },
+        { label: 'They stay shut', hint: `Then come and try. Together they have ${Math.round(all.reduce((n, x) => n + realmPower(s, x.id), 0))} strength.`, go: () => {} },
       ],
     };
   },
@@ -240,7 +286,7 @@ export const EVENTS: Record<string, Maker> = {
     if (!s.league || !l?.alive || !t?.alive || s.league.target !== t.id) return null;
     return {
       title: 'An invitation', tone: 'court', faces: [l.ruler, t.ruler],
-      text: `${t.name} holds ${held(s, t.id).length} systems and shows no sign of stopping. ${N(s, ruler(s, l))} is gathering a League to break it, and wants your name on it.`,
+      text: s.league.why === 'lanes' ? `${t.name} has shut its gates, and your trade is stuck behind them too. ${N(s, ruler(s, l))} is gathering a coalition to open the lanes, and wants your name on it.` : `${t.name} holds ${held(s, t.id).length} systems and shows no sign of stopping. ${N(s, ruler(s, l))} is gathering a League to break it, and wants your name on it.`,
       opts: [
         { label: 'Join', hint: `When the League marches on ${t.name}, so do you.`, off: allied(s, t.id, s.player) ? 'You have a pact with them' : '', go: () => { s.league?.members.push(s.player); remember(s, ruler(s, l), boss(s), 20, 'Joined the League', 10); remember(s, ruler(s, t), boss(s), -25, 'Joined the League against me', 12); } },
         { label: `Warn ${ruler(s, t).name}`, hint: `${t.name} will be grateful. The League will not.`, go: () => { remember(s, ruler(s, t), boss(s), 32, 'Warned me about the League', 15); for (const m of s.league?.members ?? []) remember(s, ruler(s, s.realms[m]), boss(s), -12, 'Sold us out to the enemy', 8); } },

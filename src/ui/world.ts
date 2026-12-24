@@ -3,12 +3,13 @@
 import {
   POSTS, age, allied, enemiesOf, fullName, held, hostile, isRuler, jumps, me, neighbours, pact, realmList, realmPower, ruler, seatOf, type Motive, type Realm, type State,
 } from '../dynasty/core.ts';
+import { callCoalition, coalitionBlock, coalitionList, coalitionOffer } from '../dynasty/actions.ts';
 import { exposed, front } from '../dynasty/fronts.ts';
 import { DOCTRINE } from '../dynasty/gen.ts';
-import { court, opinion } from '../dynasty/people.ts';
+import { court, opinion, sum } from '../dynasty/people.ts';
 import { warWish } from '../dynasty/politics.ts';
 import { nature, natureName, natureText } from '../dynasty/minds.ts';
-import { G, acts, btn, esc, fig, link, n0, open, realmDot, signed, tip, tone, many } from './ctx.ts';
+import { G, acts, btn, esc, fig, link, n0, open, realmDot, signed, tip, tone, many, whyList } from './ctx.ts';
 import { frontTag } from './panels.ts';
 import { card, ours } from './people.ts';
 import { charFace } from './portrait.ts';
@@ -16,13 +17,16 @@ import { charFace } from './portrait.ts';
 const FILTERS = { near: 'Neighbours', tied: 'Pacts and wars', all: 'Everyone' } as const;
 const WANTS: Record<Motive, string> = { vengeance: 'revenge', wealth: 'money', glory: 'battles', safety: 'quiet', legacy: 'marriages', crown: 'to rule it all' };
 
+/** What the sworn houses call themselves depends on what brought them together. */
+export const leagueName = (s: State) => { const l = s.league!, t = esc(s.realms[l.target].name); return l.why === 'lanes' ? `The coalition to open the lanes of ${t}` : l.why === 'call' && l.leader === s.player ? `Your coalition against ${t}` : `The League against ${t}`; };
+
 function houses(s: State): string {
   const boss = ruler(s, me(s)), close = new Set(neighbours(s, s.player));
   const tied = (r: Realm) => hostile(s, r.id, s.player) || allied(s, r.id, s.player);
   const list = realmList(s).filter(r => r.id !== s.player && (G.near === 'near' ? close.has(r.id) || tied(r) : G.near === 'tied' ? tied(r) : true));
   const rank = (r: Realm) => (r.liege === s.player ? -1 : hostile(s, r.id, s.player) ? 0 : close.has(r.id) ? 1 : 2);
   return `<div class="row" style="margin-bottom:10px">${(Object.keys(FILTERS) as (keyof typeof FILTERS)[]).map(k => btn(FILTERS[k], 'near', k, { cls: `mini ${G.near === k ? 'on' : ''}` })).join('')}</div>
-  ${s.league ? `<div class="alert ${s.league.target === s.player ? 'bad' : 'info'}" data-act="league" style="margin-bottom:8px">The League against ${esc(s.realms[s.league.target].name)}: ${s.league.members.length} houses</div>` : ''}
+  ${s.league ? `<div class="alert ${s.league.target === s.player ? 'bad' : 'info'}" data-act="league" style="margin-bottom:8px">${leagueName(s)}: ${s.league.members.length} houses</div>` : ''}
   ${list.sort((a, b) => rank(a) - rank(b) || held(s, b.id).length - held(s, a.id).length).map(r => {
     const b = ruler(s, r), v = opinion(s, b, boss);
     const tag = hostile(s, r.id, s.player) ? '<span class="tag bad">at war</span>' : r.liege === s.player ? '<span class="tag ok">your vassal</span>' : allied(s, r.id, s.player) ? '<span class="tag ok">pact</span>'
@@ -65,5 +69,11 @@ export function worldPage(s: State): string {
 }
 Object.assign(acts, {
   near: (a: string) => { G.near = a as typeof G.near; },
-  league: () => { const s = G.s, l = s.league; if (l) open(() => `<h2>The League against ${esc(s.realms[l.target].name)}</h2><p>${l.target === s.player ? 'You have grown so large that the others fear you more than each other. Befriend, marry or pay its members and they drop out one by one.' : 'One realm towers over the rest, and the others have sworn to cut it down.'}</p><div class="row">${l.members.map(m => fig(s, ruler(s, s.realms[m]), s.realms[m].name, 70)).join('')}</div>`); },
+  league: () => { const s = G.s, l = s.league; if (l) open(() => `<h2>${leagueName(s)}</h2><p>${l.why === 'lanes' ? (l.target === s.player ? 'Your gates are shut and their trade is stuck behind them. Open the gates, with or without a toll, and they go home.' : 'Their trade is stuck behind shut gates, and they mean to open them.') : l.why === 'call' ? (l.leader === s.player ? 'They swore to march when you do. Declare war, and all of them join in. After four years without a war they go home.' : 'Sworn to march together.') : l.target === s.player ? 'You have grown so large that the others fear you more than each other. Befriend, marry or pay its members and they drop out one by one.' : 'One realm towers over the rest, and the others have sworn to cut it down.'}</p><div class="row">${l.members.map(m => fig(s, ruler(s, s.realms[m]), s.realms[m].name, 70)).join('')}</div>${l.leader === s.player && l.why === 'call' && !hostile(s, l.target, s.player) ? `<div class="row end">${btn('Declare war together', 'war', l.target, { cls: 'danger' })}</div>` : ''}`); },
+  coalition: (a: string) => open(() => {
+    const s = G.s, t = s.realms[Number(a)], no = coalitionBlock(s, t), list = coalitionList(s, t).map(r => ({ r, o: coalitionOffer(s, r, t) })).sort((x, y) => Number(y.o.ok) - Number(x.o.ok)), yes = list.filter(x => x.o.ok);
+    const force = yes.reduce((n, x) => n + realmPower(s, x.r.id), realmPower(s, s.player)), theirs = realmList(s).filter(r => r.id === t.id || r.liege === t.id).reduce((n, r) => n + realmPower(s, r.id), 0);
+    return `<h2>A coalition against ${esc(t.name)}</h2><p>Everybody who agrees marches on the day you declare war, and unhappy vassals of theirs may change sides. They settle their own scores: do not expect thanks.</p><div class="kv"><span>You and those who agree</span><b>${n0(force)}</b></div><div class="kv"><span>${esc(t.name)} and vassals</span><b>${n0(theirs)}</b></div><div class="list">${list.map(({ r, o }) => `<div class="item">${charFace(s, ruler(s, r), 40)}<div class="grow"><b>${realmDot(r)}</b><small>fleet ${n0(realmPower(s, r.id))}</small></div><div style="width:190px"${tip(o.block ? esc(o.block) : whyList(o.reasons))}>${o.ok ? '<span class="ok">Would join</span>' : `<span class="bad">${o.block ? esc(o.block) : `${-sum(o.reasons)} short`}</span>`}</div></div>`).join('') || '<small>Nobody has a reason to care.</small>'}</div><div class="row end wrap">${btn('Leave it', 'close')}${btn(`Swear in ${many(yes.length, 'house')}`, 'coalitionGo', t.id, { cls: 'primary', off: no })}</div>${no ? `<p class="warn wrap">${esc(no)}</p>` : ''}`;
+  }, 'wide'),
+  coalitionGo: (a: string) => { if (!callCoalition(G.s, G.s.realms[Number(a)])) acts.league('', ''); },
 });

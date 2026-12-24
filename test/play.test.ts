@@ -6,6 +6,8 @@ import { CLS_NAME, chance, int, me, pick, realmList, held, ruler, vassals, wingC
 import * as A from '../src/dynasty/actions.ts';
 import * as H from '../src/dynasty/houses.ts';
 import * as V from '../src/dynasty/vassals.ts';
+import { setToll } from '../src/dynasty/trade.ts';
+import { grantCharter, riseUp, startMerge } from '../src/dynasty/compact.ts';
 import { PLANS } from '../src/dynasty/worlds.ts';
 import { problems } from '../src/dynasty/check.ts';
 import { lostWings, orderFleet, orderWings, queueWing } from '../src/dynasty/economy.ts';
@@ -50,7 +52,7 @@ function act(s: State, q: { rng: number }): void {
     case 28: if (chance(q, 0.3)) orderWings(r, lostWings(s, r)); else if (chance(q, 0.2)) r.orders = []; break;
     case 29: case 30: { const c = lordCandidates(s, r); if (c.length && y.id !== r.seat && !y.occ && chance(q, 0.4)) { const id = pick(q, c).id; grant(s, r, y.id, id); V.makeVassal(s, id); } break; }
     case 31: { const v = vassals(s, r.id); if (v.length) V.setOath(s, pick(q, v), pick(q, ['tax', 'duty'] as const), int(q, 0, 2)); break; }
-    case 32: { const l = vassals(s, r.id); if (!l.length) break; const v = pick(q, l), k = int(q, 0, 5); if (k === 0 && V.foldOffer(s, v).ok) V.foldIn(s, v); if (k === 1 && V.shipsOffer(s, v).ok) V.sendShips(s, v); if (k === 2 && chance(q, 0.2)) V.letGo(s, v); if (k === 3 && y.id !== r.seat && !y.occ && !y.lord) V.cede(s, y.id, v); if (k === 4) V.setOath(s, v, 'wars', int(q, 0, 1)); if (k === 5) A.develop(s, held(s, v.id)[0].id, 'fort'); break; }
+    case 32: { const l = vassals(s, r.id); if (!l.length) break; const v = pick(q, l), k = int(q, 0, 5); if (k === 0) startMerge(s, v); if (k === 1 && V.shipsOffer(s, v).ok) V.sendShips(s, v); if (k === 2 && chance(q, 0.2)) V.letGo(s, v); if (k === 3 && y.id !== r.seat && !y.occ && !y.lord) V.cede(s, y.id, v); if (k === 4) V.setOath(s, v, 'wars', int(q, 0, 1)); if (k === 5) A.develop(s, held(s, v.id)[0].id, 'fort'); if (r.bloc && chance(q, 0.3)) (chance(q, 0.5) ? grantCharter : riseUp)(s, r); if (chance(q, 0.2)) setToll(s, r, int(q, 0, 2)); if (chance(q, 0.2)) A.callCoalition(s, pick(q, realmList(s).filter(x => x.id !== r.id))); break; }
   }
 }
 for (const seed of [3, 14, 159, 2653]) test(`random play stays sound, seed ${seed}`, () => {

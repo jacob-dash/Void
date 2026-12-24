@@ -124,6 +124,28 @@ export interface Oath {
   /** 0-100, how far along they are with leaving. */
   plot: number;
   asked: number;
+  /** Day the oath was sworn. */
+  since: number;
+  /** Percent on the way to becoming part of the crown's own realm (-1 = not started). */
+  merge: number;
+  /** Share of what they make that reaches the crown, worked out monthly. */
+  dues: number;
+}
+
+/** Vassals of one crown who have found each other. */
+export interface Bloc { leader: number; members: number[]; heat: number; since: number; asked: number }
+/** A road between two markets. `cut` is the world where it is blocked (-1 = open), `tolls` the realms that take a share. */
+export interface Route { a: number; b: number; path: number[]; pay: number; cut: number; tolls: number[] }
+export interface Trade {
+  day: number;
+  routes: Route[];
+  /** Credits a day per realm, from its own trade and from tolls. */
+  pay: Record<string, number>;
+  toll: Record<string, number>;
+  /** "who:about" to how much their gates annoy (or please) them. */
+  grudge: Record<string, number>;
+  /** Home market: extra yield for land that is one joined-up realm. */
+  market: Record<string, number>;
 }
 
 export interface Realm {
@@ -157,6 +179,10 @@ export interface Realm {
   liege: number;
   /** What a vassal owes its liege (null for a free realm). */
   oath: Oath | null;
+  /** Its vassals, banded together (null = they are not). */
+  bloc: Bloc | null;
+  /** What strangers meet at our gates and ports: 0 open, 1 a toll, 2 shut. */
+  toll: number;
   /** Wings ordered but not paid for yet, first in line first. Player only. */
   orders: number[];
   /** Wings per class at the realm's strongest, so a lost fleet can be ordered again. Player only. */
@@ -244,7 +270,8 @@ export interface War {
   battles: { day: number; sys: number; won: number; text: string }[];
 }
 
-export interface League { target: number; leader: number; members: number[]; since: number }
+/** `why`: too big, shutting the lanes, or called together by somebody. */
+export interface League { target: number; leader: number; members: number[]; since: number; why: 'size' | 'lanes' | 'call' }
 
 export interface Ev { id: number; kind: string; day: number; d: Record<string, number | string> }
 export interface Log { day: number; text: string; kind: 'war' | 'family' | 'realm' | 'station' | 'world'; mine: boolean }
@@ -303,6 +330,7 @@ export interface State {
   /** Alliances as realm id pairs. */
   pacts: [number, number][];
   league: League | null;
+  trade: Trade;
   station: Station;
   events: Ev[];
   log: Log[];
@@ -462,14 +490,21 @@ export function neighbours(s: State, r: number): number[] {
 
 // Mirrors battle/sim/defs.ts (checked by a test) so the strategy layer stays light.
 export const WING_SIZE = [0, 80, 48, 30, 14, 5, 1, 6, 4, 6];
-export const WING_COST = [0, 88, 112, 148, 176, 188, 330, 120, 42, 160];
+export const WING_COST = [0, 88, 112, 148, 196, 236, 330, 128, 42, 160];
 export const CLS_NAME = ['', 'Frigate', 'Destroyer', 'Cruiser', 'Battleship', 'Dreadnought', 'Titan', 'Carrier', 'Interdictor', 'Repair Tender'];
 export const CLS_USE = ['',
   'Fast torpedo boats. Jump behind big ships.', 'Screen. Shreds frigates and strike craft.', 'Solid in any line.',
   'Long guns, poor against small hulls.', 'Slow siege brawler, great armour.', 'Flagship. A lance and a rally aura.',
   'Launches strike craft from far behind.', 'Slows enemies and blocks their jumps.', 'Repairs nearby ships. Keep it back.'];
-export const alloyCost = (cls: number) => Math.round(WING_COST[cls] * 0.36);
-export const creditCost = (cls: number) => Math.round(WING_COST[cls] * 0.22);
+/** The largest hulls cost more than their guns are worth: you pay for having one at all. */
+const DEAR = [0, 1, 1, 1, 1.05, 1.2, 1.7, 1.1, 1, 1];
+export const TITAN = 6;
+/** Each titan already in service makes the next one a quarter dearer. */
+export const titanRate = (have: number) => 1 + 0.25 * have;
+export const alloyCost = (cls: number) => Math.round(WING_COST[cls] * 0.36 * DEAR[cls]);
+export const creditCost = (cls: number) => Math.round(WING_COST[cls] * 0.22 * DEAR[cls]);
+/** Mouths and stores: a titan eats like the fleet it replaces, not like one more wing. */
+export const bulk = (f: Fleet) => f.wings.reduce((n, w, c) => n + (w * (WING_COST[c] || 0)) / 130, 0);
 
 export const wingCount = (f: Fleet) => f.wings.reduce((a, b) => a + b, 0);
 export const shipCount = (f: Fleet) => f.ships.reduce((a, b) => a + b, 0);
@@ -478,7 +513,7 @@ export function points(ships: number[]): number {
   for (let c = 1; c < WING_COST.length; c++) p += ((ships[c] ?? 0) / WING_SIZE[c]) * WING_COST[c];
   return p;
 }
-export const supplyCap = (f: Fleet) => Math.max(1, wingCount(f) * 3);
+export const supplyCap = (f: Fleet) => Math.max(1, bulk(f) * 3);
 export const supplyFrac = (f: Fleet) => clamp(f.supply / supplyCap(f), 0, 1);
 /** 0.5 when empty, 1 from a third full upwards. */
 export const supplyMod = (f: Fleet) => 0.5 + 0.5 * Math.min(1, supplyFrac(f) * 3);
@@ -509,7 +544,10 @@ export function grip(s: State, r: Realm): number {
   const c = ruler(s, r);
   const hall = r.id === s.player && s.station.mods.some(m => m.kind === 'office' && m.done <= s.day) ? 1 : 0;
   const st = seated(s, r, 'steward')?.skills.steward ?? 0;
-  return 3 + Math.floor((c?.skills.steward ?? 4) / 4) + hall + (st >= 8 ? 2 : st ? 1 : 0);
+  // Lords who are content take work off the crown.
+  let calm = 0;
+  for (const k in r.lords) if (r.lords[k].plot < 10) calm++;
+  return 3 + Math.min(4, Math.floor(calm / 3)) + Math.floor((c?.skills.steward ?? 4) / 4) + hall + (st >= 8 ? 2 : st ? 1 : 0);
 }
 export function strain(s: State, r: Realm): number {
   return Math.max(0, direct(s, r.id).length - grip(s, r));

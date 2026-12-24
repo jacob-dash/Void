@@ -2,9 +2,9 @@
 // Ships tab of the station all show the same thing. Nothing here is ever greyed out for lack of
 // alloy: what cannot be paid for yet waits its turn.
 
-import { CLS_NAME, CLS_USE, me, points, vassals, type State } from '../dynasty/core.ts';
+import { CLS_NAME, CLS_USE, TITAN, me, points, vassals, type State } from '../dynasty/core.ts';
 import { doneMods, output } from '../dynasty/station.ts';
-import { BUY, HIRED, LOT, bookCost, bookDays, buildDays, emergency, lostWings, orderWings, queueWing, shortHanded, wingBlock, wingPrice, yardSpeed } from '../dynasty/economy.ts';
+import { HIRED, LOT, bookCost, bookDays, buildDays, emergency, lostWings, lotPrice, orderWings, queueWing, shortHanded, wingBlock, wingPrice, yardSpeed } from '../dynasty/economy.ts';
 import { sendShips, shipsOffer } from '../dynasty/vassals.ts';
 import { G, acts, ask, btn, esc, meter, n0, open, tip, toast, wingTip } from './ctx.ts';
 
@@ -21,7 +21,7 @@ function holdUps(s: State): string {
   if (shortHanded(s, r)) row(`Too few people aboard to spare any. Wings get hired crews for ${HIRED} credits more.`);
   const next = r.orders[0];
   if (next && r.queue.length < 2) {
-    const no = wingBlock(s, r, next), lot = Math.round(LOT * BUY.alloy);
+    const no = wingBlock(s, r, next), lot = lotPrice(s, r, 'alloy', true);
     if (no.includes('alloy')) row(`Waiting for alloy: the next ${CLS_NAME[next].toLowerCase()} wing needs ${wingPrice(s, r, next).alloy}, you have ${n0(r.alloy)}. Your smelters make about ${(output(s).melt * 0.8).toFixed(1)} a day.`, btn(`Buy ${LOT} for ${lot} cr`, 'trade', 'alloy', { b: 1, cls: 'mini', off: r.credits < lot ? `Needs ${lot} credits` : '' }));
     else if (no) row(`Waiting for credits: the next ${CLS_NAME[next].toLowerCase()} wing needs ${wingPrice(s, r, next).credits}, you have ${n0(r.credits)}.`);
   }
@@ -39,7 +39,7 @@ export function shipOrders(s: State): string {
     h += `<h3>In the yard${r.orders.length ? ` <span class="dim">· all done in about ${days(bookDays(s, r))}</span>` : ''}</h3>${r.queue.map((q, i) => `<div class="kv"><span>${CLS_NAME[q.cls]}</span><span class="num">${i ? 'paid, waiting' : `${Math.ceil(q.work / speed)} days`}</span></div>${i ? '' : meter(buildDays(q.cls) - q.work, buildDays(q.cls), 'neutral')}`).join('')}
     ${book.map((n, k) => (n ? `<div class="kv"><span>${CLS_NAME[k]} x${n} <small class="dim">on order</small></span>${btn('drop one', 'unorder', k, { cls: 'mini' })}</div>` : '')).join('')}${r.orders.length > 1 ? `<div class="row wrap">${btn('Drop all orders', 'unorder', 0, { cls: 'mini' })}</div>` : ''}`;
   }
-  h += `<h3>Order wings</h3>${CLS_NAME.map((n, k) => { if (!k) return ''; const p = wingPrice(s, r, k); return `<div class="buy"${tip(`${CLS_USE[k]}<br><span class="soft">${wingTip(k)}</span>`)}><div>${n}<small>${p.alloy} al ${p.credits} cr, ${Math.ceil(buildDays(k) / speed)} days</small></div><span class="seg">${btn('+1', 'order', k, { b: 1, cls: 'mini' })}${btn('+5', 'order', k, { b: 5, cls: 'mini' })}</span></div>`; }).join('')}`;
+  h += `<h3>Order wings</h3>${CLS_NAME.map((n, k) => { if (!k) return ''; const p = wingPrice(s, r, k); return `<div class="buy"${tip(`${CLS_USE[k]}<br><span class="soft">${wingTip(k)}${k === TITAN ? '<br>Every titan you already have makes the next one a quarter dearer, and each eats like a small fleet.' : ''}</span>`)}><div>${n}<small>${p.alloy} al ${p.credits} cr, ${Math.ceil(buildDays(k) / speed)} days</small></div><span class="seg">${btn('+1', 'order', k, { b: 1, cls: 'mini' })}${btn('+5', 'order', k, { b: 5, cls: 'mini' })}</span></div>`; }).join('')}`;
   const kept = vassals(s, r.id);
   if (kept.length) h += `<h3${tip('A third of their largest fleet flies to you and stays yours.')}>Ask your vassals for ships</h3>${kept.map(v => ask(esc(v.name), 'askShips', v.id, shipsOffer(s, v))).join('')}`;
   return `${h}<p class="soft wrap">New wings gather at ${s.systems[r.rally]?.name ?? 'home'} and join the fleet there, or start a new one. While ships are on order, fortress plans leave the alloy alone.</p>`;

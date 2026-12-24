@@ -15,6 +15,7 @@ import { stationThought } from './station.ts';
 import { bombard, callGarrison, coverFort, fleetRoute, foldGarrisons, siegeForecast } from './worlds.ts';
 import { installRuler } from './houses.ts';
 import { answers, submit, unbind } from './vassals.ts';
+import { turnVassals } from './compact.ts';
 
 export const sideOf = (w: War, r: number): 1 | -1 | 0 => (w.att.includes(r) ? 1 : w.def.includes(r) ? -1 : 0);
 /** War score from realm r's point of view. */
@@ -48,6 +49,8 @@ export function startWar(s: State, att: number, def: number, goal: Goal): War | 
   a.lastWar = d.lastWar = s.day;
   if (goal.kind !== 'freedom') remember(s, ruler(s, d), ruler(s, a), -15, 'Declared war on us', 8);
   log(s, 'war', `War: ${warName(s, w)}.`, att === s.player || def === s.player);
+  // A coalition finds friends under the target's own crown.
+  if (goal.kind === 'league') for (const id of turnVassals(s, d)) joinWar(s, w, id, 1);
   // Vassals follow their oath, and whoever holds the attacked house's oath has to protect it.
   callVassals(s, w, att, 1); callVassals(s, w, def, -1);
   const top = s.realms[d.liege];
@@ -498,6 +501,7 @@ export function makePeace(s: State, w: War, winner: number, loser: number, t: Te
   if (s.league && w.goal.kind === 'league') {
     // A league that wins breaks the giant's strongest lord loose; either way it is done.
     if (winner !== s.league.target && favour(w, winner) > 40) freeStrongest(s, s.realms[s.league.target]);
+    if (s.league.why === 'lanes' && winner !== s.league.target) { s.realms[s.league.target].toll = 0; s.told[`gates${s.league.target}`] = s.day + 25 * YEAR; log(s, 'world', `The gates of ${s.realms[s.league.target].name} stand open again.`, true); }
     log(s, 'world', `The League against ${s.realms[s.league.target].name} disbands.`, true);
     s.league = null;
     s.told.league = s.day + 6 * YEAR;

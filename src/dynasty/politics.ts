@@ -8,6 +8,8 @@ import {
 import { CLAIM, HAULER, depotFor, haulersNeeded, jumps, orderFleet, queueWing, trade, wingPrice } from './economy.ts';
 import { FORT_MAX, buildCost, gate, nextStep, reach, shields, siegeNeed, startBuild, styleOf, wall } from './worlds.ts';
 import { submit, vassalTick } from './vassals.ts';
+import { crownReach, crownTick } from './compact.ts';
+import { SURVEY, choked, setToll, survey } from './trade.ts';
 import { nature, sitsAt, wealthy, type Nature } from './minds.ts';
 import { POST_IDS, freeSeats, halve, seat } from './actions.ts';
 import { border, exposed, fronts, guardTick, strengthMap } from './fronts.ts';
@@ -23,6 +25,13 @@ import {
 
 const auto = (s: State, r: Realm) => r.id !== s.player || s.autopilot;
 
+/** Vassals keep more ships than they need: weak ones get swallowed, strong ones are listened to. */
+function armed(s: State, r: Realm): number {
+  if (!r.oath) return 1;
+  const c = ruler(s, r), sworn = s.realms[r.liege]?.bloc?.members.includes(r.id);
+  return 1.1 + (sworn ? 0.25 : 0) + (has(c, 'proud') || has(c, 'ambitious') ? 0.15 : 0);
+}
+
 // ---- Monthly: building ----------------------------------------------------------
 
 function build(s: State, r: Realm): void {
@@ -36,7 +45,7 @@ function build(s: State, r: Realm): void {
   }
   let pts = r.queue.reduce((n, q) => n + WING_COST[q.cls], 0);
   for (const f of s.fleets) if (f.realm === r.id && !f.levy) f.wings.forEach((n, c) => { pts += n * (WING_COST[c] || 0); });
-  const cap = (450 + 230 * mine.length + 80 * (held(s, r.id).length - mine.length)) * (war ? 1.35 : 1);
+  const cap = (450 + 230 * mine.length + 80 * (held(s, r.id).length - mine.length)) * (war ? 1.35 : 1) * armed(s, r);
   for (let i = 0; i < 3 && pts < cap && r.queue.length < 4; i++) {
     const wings = new Array(10).fill(0);
     for (const f of s.fleets) if (f.realm === r.id) f.wings.forEach((n, c) => { wings[c] += n; });
@@ -616,8 +625,8 @@ export function joinFleets(s: State, a: Fleet, b: Fleet): void {
 
 // ---- The League, fealty, far gates -------------------------------------------------------
 
-/** What the others count: your own systems, and half of what your vassals hold. */
-export const weight = (s: State, r: number) => held(s, r).length + vassals(s, r).reduce((n, v) => n + held(s, v.id).length * 0.5, 0);
+/** What the others count: your own systems, and three quarters of what your vassals hold. */
+export const weight = (s: State, r: number) => held(s, r).length + vassals(s, r).reduce((n, v) => n + held(s, v.id).length * 0.75, 0);
 export const share = (s: State, r: number) => weight(s, r) / Math.max(1, s.systems.filter(y => y.owner > 0).length);
 
 function league(s: State): void {
@@ -626,7 +635,8 @@ function league(s: State): void {
   if (s.league) {
     const L = s.league, t = s.realms[L.target];
     L.members = L.members.filter(m => s.realms[m]?.alive && !allied(s, m, L.target));
-    if (!t?.alive || L.members.length < 2 || share(s, L.target) < towering(s) * 0.72) {
+    const over = L.why === 'size' ? share(s, L.target) < towering(s) * 0.72 : L.why === 'lanes' ? t?.toll !== 2 || s.day - L.since > 8 * YEAR : s.day - L.since > 4 * YEAR;
+    if (!t?.alive || L.members.length < 2 || over) {
       if (!s.wars.some(w => w.goal.kind === 'league')) { log(s, 'world', `The League against ${t.name} comes apart.`, true); s.league = null; s.told.league = s.day + 3 * YEAR; }
       return;
     }
@@ -638,7 +648,8 @@ function league(s: State): void {
       && !warBetween(s, L.leader, L.target) && chance(s, 0.3)) declare(s, L.leader, L.target, { kind: 'league' });
     return;
   }
-  if (all.length < 4 || share(s, top.id) < towering(s) || (s.told.league ?? 0) > s.day) return;
+  if (all.length < 4 || (s.told.league ?? 0) > s.day) return;
+  if (share(s, top.id) < towering(s)) { laneLeague(s, all); return; }
   const next = realmPower(s, all.filter(r => r !== top).sort((a, b) => realmPower(s, b.id) - realmPower(s, a.id))[0].id);
   if (realmPower(s, top.id) < next * 1.15) return;
   const boss = ruler(s, top);
@@ -647,11 +658,36 @@ function league(s: State): void {
   const afraid = all.filter(r => r !== top && !r.liege && close.has(r.id) && !allied(s, r.id, top.id) && !hostage(s, r.id, top.id) && (r.id !== s.player || s.autopilot) && opinion(s, ruler(s, r), boss) < 25);
   if (afraid.length < 2) return;
   const lead = afraid.sort((a, b) => ruler(s, b).skills.guile * 3 - opinion(s, ruler(s, b), boss) - (ruler(s, a).skills.guile * 3 - opinion(s, ruler(s, a), boss)))[0];
-  s.league = { target: top.id, leader: lead.id, members: afraid.map(r => r.id), since: s.day };
+  s.league = { target: top.id, leader: lead.id, members: afraid.map(r => r.id), since: s.day, why: 'size' };
   log(s, 'world', `${fullName(s, ruler(s, lead))} gathers a League against ${top.name}: ${afraid.map(r => r.name).join(', ')}.`, true);
   if (s.autopilot) return;
   if (top.id === s.player) queueEvent(s, 'leagueAgainst', { leader: lead.id });
   else if (close.has(s.player)) queueEvent(s, 'leagueInvite', { leader: lead.id, target: top.id });
+}
+
+/** Nobody has to be big to be hated: three houses cut off by the same gates will do. */
+function laneLeague(s: State, all: Realm[]): void {
+  for (const t of all) {
+    if (t.toll !== 2 || t.liege) continue;
+    const hurt = choked(s, t.id).filter(r => !r.liege && !allied(s, r.id, t.id) && !hostage(s, r.id, t.id) && (r.id !== s.player || s.autopilot));
+    if (hurt.length < 3 || !chance(s, 0.35)) continue;
+    const lead = hurt.sort((a, b) => ruler(s, b).skills.guile + ruler(s, b).skills.charm - ruler(s, a).skills.guile - ruler(s, a).skills.charm)[0];
+    s.league = { target: t.id, leader: lead.id, members: hurt.map(r => r.id), since: s.day, why: 'lanes' };
+    log(s, 'world', `${fullName(s, ruler(s, lead))} calls a coalition to open the lanes of ${t.name}: ${hurt.map(r => r.name).join(', ')}.`, t.id === s.player);
+    if (t.id === s.player && !s.autopilot) queueEvent(s, 'lanesAsk', { leader: lead.id });
+    else {
+      const c = ruler(s, t), force = hurt.reduce((n, r) => n + realmPower(s, r.id), 0);
+      if (force > realmPower(s, t.id) * (has(c, 'proud') ? 1.6 : 1)) { s.told[`gates${t.id}`] = s.day + 25 * YEAR; setToll(s, t, 1); log(s, 'world', `${t.name} opens its gates again, for a toll.`); }
+      if (!s.autopilot && choked(s, t.id).some(r => r.id === s.player)) queueEvent(s, 'leagueInvite', { leader: lead.id, target: t.id });
+    }
+    return;
+  }
+}
+/** Greedy rulers live off the road, a few proud ones shut it. */
+function tolls(s: State, r: Realm): void {
+  const c = ruler(s, r), hard = (has(c, 'proud') || has(c, 'cruel')) && (c.motive === 'crown' || c.motive === 'vengeance') && c.id % 3 === 0;
+  const want = hard && !(s.league?.target === r.id) && (s.told[`gates${r.id}`] ?? 0) < s.day ? 2 : c.motive === 'wealth' || has(c, 'greedy') || has(c, 'ambitious') ? 1 : 0;
+  if (r.toll !== want && chance(s, 0.15)) r.toll = want;
 }
 
 function smallHouses(s: State): void {
@@ -659,7 +695,7 @@ function smallHouses(s: State): void {
     if (r.id === s.player || r.liege || held(s, r.id).length > 2 || warsOf(s, r.id).length || s.day - r.born < 4 * YEAR) continue;
     if (realmList(s).filter(x => !x.liege).length <= Math.max(4, s.houses * 0.55)) return;
     const boss = ruler(s, r), mine = realmPower(s, r.id);
-    const big = neighbours(s, r.id).map(id => s.realms[id]).filter(n => !n.liege && realmPower(s, n.id) > 2.6 * mine && opinion(s, boss, ruler(s, n)) > -25)
+    const big = neighbours(s, r.id).map(id => s.realms[id]).filter(n => !n.liege && realmPower(s, n.id) > 2.6 * mine && vassals(s, n.id).length < crownReach(s, n) && opinion(s, boss, ruler(s, n)) > -25)
       .sort((a, b) => opinion(s, boss, ruler(s, b)) - opinion(s, boss, ruler(s, a)))[0];
     if (!big || !chance(s, has(boss, 'proud') ? 0.06 : 0.16)) continue;
     if (big.id === s.player && !s.autopilot) {
@@ -732,11 +768,13 @@ export function politicsTick(s: State): void {
   for (const r of realmList(s)) {
     if (day % 3 === r.id % 3) fleetAI(s, r);
     if (day % 30 === r.id % 30) {
-      if (auto(s, r)) { delegate(s, r); organise(s, r); build(s, r); foreign(s, r); tuneTaxes(s, r); }
+      if (auto(s, r)) { delegate(s, r); organise(s, r); build(s, r); foreign(s, r); tuneTaxes(s, r); if (!r.liege) tolls(s, r); }
       if (r.alive) plots(s, r);
       if (r.alive && r.liege) vassalTick(s, r);
+      if (r.alive && !r.liege) crownTick(s, r, auto(s, r));
     }
   }
+  if (day % SURVEY === 13) survey(s);
   if (day % 2 === 0) guardTick(s);
   if (day % 30 === 19) { raiders(s); promises(s); }
   if (day % 10 === 0) peaceTalks(s);
