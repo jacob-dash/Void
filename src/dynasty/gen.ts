@@ -7,7 +7,7 @@ import {
 import { survey } from './trade.ts';
 import { giveClaim } from './claims.ts';
 import { birth, makeChar, marry, newDyn, newMinorDyn, remember } from './people.ts';
-import { assign, startStation } from './station.ts';
+import { startStation } from './station.ts';
 
 const NAMES = 'Kessar Tyndal Orrery Halcyon Brask Vantor Ninefold Selene Marrow Corvane Lumen Ashfall Perdita Quorn Sable Tethys Ulmar Vigil Wending Xanthe Yonder Zephon Arden Belisar Cinder Dunmark Eddra Fathom Gallow Harrow Inkwell Jossa Kiln Lantern Mirefall Novgard Oxide Paragon Rime Sorrow Threnody Umber Verge Wick Anvil Barrow Caldera Drift Ember Foundry Glasswater Hollow Icarus Juniper Keel Longwake Meridian Nacre Obol Pallas Quill Ransom Salter Tarnish Undertow Vesper Whitlock Aldermere Ashkelon Bastow Bellwether Bitterroot Blackmere Bramble Brightwater Cairn Calloway Candle Carrion Cassiter Chalice Cobalt Coldharbour Copperline Crane Crosswind Dawnmere Deepwell Dovetail Dray Dustfall Eastreach Elmsgate Everdark Farrier Fennick Flint Frostbourne Gatewick Gilt Gloam Greywater Halberd Hearth Heron Highmark Hobb Hourglass Ironmonger Isolde Ivory Jackdaw Jasper Karst Kestrel Kingsway Knell Larkspur Lodestar Lowmoor Magpie Mallory Marl Mistral Mothlight Nettle Nightjar Northing Oakum Onyx Orchard Osprey Ossuary Palisade Paxton Pewter Pinnacle Plover Quarry Quicksilver Rampart Raven Redoubt Reliquary Rook Rosette Rust Saltmarsh Sanctum Scrimshaw Sedge Shale Sickle Silt Slate Solace Spindle Starling Stonecrop Sundial Tallow Tarn Temperance Thistle Thornwell Tidewater Tinder Torchlight Trellis Turnstone Underhill Vantage Vellum Verdigris Wainwright Warden Waypoint Wether Whisper Windrow Winterhold Wolfram Woodbine Wraith Yarrow Yew Zenith Acre Alcove Amberley Antler Barque Bellows Birch Bracken Brine Burrow Cantle Chime Cloister Corrie Damson Dirge Drystone Dunlin Fallow Fetlock Fjord Gannet Garnet Grist Hallow Hawthorn Hemlock Husk Isthmus Kettle Lacuna Lichen Linden Loom Maelstrom Mortar Moss Myrtle Orison Parapet Peat Petrel Pyre Rowan Sallow Scree Sextant Shoal Skein Sorrel Spar Tempest Thole Tor Umbra Vane Wherry Yoke'.split(' ');
 const ORD = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
@@ -201,10 +201,10 @@ export type Size = keyof typeof SIZES;
 export interface NewGame { seed: number; house?: string; color?: string; autopilot?: boolean; size?: Size }
 
 export function newState(o: NewGame): State {
-  const z = SIZES[o.size ?? 'large'];
+  const z = SIZES[o.size ?? 'vast'];
   const s: State = {
-    v: 6, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
-    fleets: [], convoys: [], wars: [], pacts: [], league: null, trade: { day: 0, routes: [], pay: {}, toll: {}, grudge: {}, market: {} }, station: { mods: [], people: [], nextArrival: 0, rates: {}, strike: 0 },
+    v: 7, rng: o.seed | 0 || 1, day: 75 * YEAR, next: 1, player: 0, over: false, dyns: {}, systems: [], lanes: [], realms: {}, chars: {},
+    fleets: [], convoys: [], wars: [], pacts: [], league: null, trade: { day: 0, routes: [], pay: {}, toll: {}, grudge: {}, market: {} }, station: { people: [], nextArrival: 0, strike: 0 },
     events: [], log: [], battle: null, sectors: 1, houses: z.houses, lastStory: 0, told: {}, autopilot: !!o.autopilot, goals: {},
   };
   const wide = 92 * Math.sqrt(z.systems);
@@ -228,7 +228,7 @@ export function newState(o: NewGame): State {
   s.player = p.id;
   settle(s, p, seats[0], 5, 0, seats);
   // Something to smelt and something to eat, close to home.
-  s.systems[p.seat].kind = 'fuel';
+  Object.assign(s.systems[p.seat], { kind: 'fuel', extra: ['foundry', 'farm', 'commons', 'yard'], tier: { foundry: 2, farm: 2 } });
   const mine = s.systems.filter(y => y.owner === p.id && y.id !== p.seat);
   if (mine[0]) { mine[0].kind = 'ore'; mine[0].rich = 3; }
   if (mine[1]) { mine[1].kind = 'food'; mine[1].rich = Math.max(2, mine[1].rich); }
@@ -279,7 +279,6 @@ export function newState(o: NewGame): State {
   watch.cmd = bestCommander(s, p)?.id ?? 0;
   const crew = s.station.people.slice();
   for (const f of [pf, watch]) f.wings.forEach((n, c) => { for (let k = 0; k < n; k++) { const q = crew.shift(); if (q) { q.fleet = f.id; q.cls = c; } } });
-  assign(s);
   s.lastStory = s.day - 8;
   survey(s);
 

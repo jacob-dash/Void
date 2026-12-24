@@ -1,7 +1,7 @@
-# Voidline Dynasties: design
+# Void: design
 
 A space grand strategy game about a family, the people it depends on, and how fast it can move things.
-"Voidline Dynasties" is a working title.
+It was called Voidline Dynasties until December 2026; saves from then still open.
 
 ## The one idea everything hangs on
 
@@ -101,10 +101,13 @@ hunt fleets that move about in their own space.
 ## Worlds, slots and walls
 
 Right click a world to open it. The bar along the bottom is its surface, the way Stellaris does it: districts, building slots, and a queue.
-Every world has its own, home included.
+Every world has its own, home included, and a second row for its **station in orbit**. Until December 2026 there was one big station at home with
+rooms to place by hand. Everything it did is now a building on a world.
 
 - **Districts** take no slot. Works (fields, mines, gas wells or markets, by what the world yields) go up to four. A **city**, up to three, opens
   one more building slot and pays a little tax.
+- **In orbit:** every world has a small station with two slots, and room for two more segments. Port, naval base, shipyard and fortress go there,
+  everything else on the ground. Most stations need nothing but a port. A few crossings are worth a fortress station.
 - **Building slots:** five at home, elsewhere one and one more for each point of richness (up to four), plus the cities. Click an empty one and choose
   from the list. Each entry says what it would give on this very world. One building takes one slot, stays there and is improved where it stands.
   It can be replaced or demolished, which gives nothing back. So a world is a choice.
@@ -112,9 +115,10 @@ Every world has its own, home included.
   waits for money is served in the order it was asked for, across all worlds, and auto build spends nothing meanwhile. Calling off returns
   what was paid in full, and drops what no longer has a slot.
 - **On a governor's world** you can build too, and they remember it. On a vassal's you pay for one thing at a time, without a queue.
-- **Eleven buildings:** fortress, naval base (supply and rest), port (haulers and trade), foundry, dome farms and exchange (alloy, food and
+- **The buildings:** fortress, naval base (supply and rest), port (haulers and trade), foundry, dome farms and exchange (alloy, food and
   credits on the spot, no haulers), storehouse, shipyard (all wings build faster), barracks (a larger garrison that recovers faster),
-  academy (your people learn faster) and magistrate (rule one more world yourself, two at most).
+  academy (your people learn faster) magistrate (rule one more world yourself, three at most),
+  commons (company for your people, a calmer world), clinic (your family lives longer) and watch house (slows plots, calms the world).
 - **Natural strongholds.** About one world per region, on the lanes that lead out of it, has ground made for a wall: a black reef, a ring of debris and
   so on. The map marks them with a small mountain. Only there can a fortress reach the last two stages, and it holds a fifth more.
   Everywhere else it ends at stage four.
@@ -130,15 +134,14 @@ direction): the crossing fell in 33% of the wars without a wall, 11% with a gate
 
 ## Auto build
 
-Three switches, off until asked for: worlds, ships, station rooms. It does what the player could do by hand, at the same prices,
+Two switches, off until asked for: worlds and ships. It does what the player could do by hand, at the same prices,
 leaves 40 alloy and 30 credits, and waits while the player has ships on order. Plans the player gave a world are followed;
 other worlds get walls where a gate would shut land off, a port where four or more lanes meet, works everywhere else. It saves for
-one thing at a time: ships first when the fleet is thin or there is a war, otherwise rooms, worlds, then ships.
+one thing at a time: ships first when the fleet is thin or there is a war, otherwise worlds, then ships.
 
-**Every world has a switch of its own,** on its screen and in a list under Station, Worlds. The switch for all worlds is only the default, and pressing it clears the others.
-Rooms, crews and haulers exist only at home. What a world has built on its surface is separate from that.
+**Every world has a switch of its own,** on its screen and in the list on Worlds. The switch for all worlds is only the default, and pressing it clears the others.
 
-Two more switches are on Court. **Appoint governors by itself**: when you hold more worlds than you can run, the farthest goes to a content
+The box "Done for you" on Court has the rest. **Fill the council** and **send governors out** are one press each; the switches keep doing it. **Appoint governors by itself**: when you hold more worlds than you can run, the farthest goes to a content
 governor next door or to the best person free. **Find teachers by itself**: once a year, for everyone of the family who is learning nothing.
 
 ## Installing houses
@@ -267,13 +270,13 @@ Besides pacts, marriages, gifts and coalitions. Each shows its reasons before yo
 
 ## Trade roads, gates and coalitions
 
-- Stations and ports trade along the lanes, and both ends earn. The best road is the shortest one that is open. T draws them.
+- Home and ports trade along the lanes, and both ends earn. The best road is the shortest one that is open. T draws them.
 - **Whoever holds a gate on the road decides**: open to all (they like you for it), a toll, or shut. A shut gate sends trade the long way round or stops it, and the houses
   at both ends know whose gate it was.
 - **Three houses cut off by the same gates make a coalition**, however small the owner is. It goes home when the gates open.
 - **You can call one too**, against anybody who made enough enemies. Each house shows why it would or would not join. When a coalition marches, the
   target's unhappiest vassals may change sides.
-- Free traders carry only so much: each lot of alloy bought in a hurry makes the next one 6% dearer.
+- Free traders carry only so much: see The market.
 
 ## Big ships and what ships cost
 
@@ -326,7 +329,7 @@ In the test for this, eight of nine rash rulers took the bait, and no wise ruler
 
 ## Economy and logistics without tech
 
-- Three raw goods, **food, ore and fuel**, plus credits from trade worlds. Your station smelts ore into **alloy**,
+- Three raw goods, **food, ore and fuel**, plus credits from trade worlds. Your foundries smelt ore into **alloy**,
   which is what everything is built from.
 - Freight is physical. A hauler flies out, loads, and flies home along the lanes. You can see it, and an enemy
   fleet sitting on the lane can take it.
@@ -334,10 +337,48 @@ In the test for this, eight of nine rash rulers took the bait, and no wise ruler
   On your own ground it eats straight from your stores, with no hauler and no order. An unsupplied fleet fights at about half strength and then starts losing ships.
 - **Naval bases** are the answer to distance: fleets within two jumps draw straight from one, and new wings can gather there.
 - **Ports** make haulers fly twice as fast within two jumps, add berths and earn credits for every lane that meets there.
-- Haulers are bought automatically when they are needed (Station, Ships turns that off). What stays yours to decide is where
+- Haulers are bought automatically when they are needed (Worlds, Ships turns that off). What stays yours to decide is where
   things are, not who carries them.
 - Growth is always something you build now: more haulers, docks, works, a base, better quarters. Bigger never
   means "unlocked"; it means "you can feed it".
+
+## The market
+
+One screen, Worlds, Market. The complaint was a big deficit and no way to buy out of it.
+
+- **In bulk:** 1, 5 or as many as 25 lots of 20 at once. Every lot makes the next one 3% dearer, and that wears off in 4 days per lot. So a rescue is
+  always possible and never cheap.
+- **Standing orders:** keep at least this much, sell what is over that much. Up to 5 units a day at 10% over the base price, which does not climb.
+- **Contracts** with another house: a fixed amount every day for five years, six at most, at 80% of the free traders' price when you buy and 180% when
+  you sell. War ends them, so a supplier is a reason for peace.
+- **What eats the credits:** crews, and every building needs a little upkeep. Money far beyond a treasury's size leaks away.
+
+## Order: unrest, rebels and pirates
+
+These are errands for a fleet that is not at war. `dynasty/order.ts` has all of it.
+
+- **Unrest.** A world taken by force starts at 70, bought at 25, given at 12. It yields less while restless. Garrison, barracks, commons, a watch
+  house, a kind governor or a fleet overhead calm it, and its screen lists what counts. **Past two restless worlds, all of them settle more slowly.** That is the
+  price of taking everything at once: no timer forbids it, but the garrisons and fleets have to come from somewhere.
+- **Rebels.** A world at 40 or more with too small a garrison may rise, at most about once in one to two years. People alone find a handful of swarm ships that any
+  patrol beats. **A governor who hates you brings the whole guard**, and that is a small war. After 90 days the world is lost: to its old
+  rulers if they still exist, otherwise to nobody.
+- **Pirates** settle in empty systems near you, or over a world of yours without a gate, where no fleet of yours is within a jump. They skim trade and grow, up to a limit. One haven at a time in a small realm, three at
+  most, and quiet for one to two years after each. Clearing one out pays 40 credits and 30 alloy.
+- **One press sends the nearest fleet that can win**, and it flies back to its post afterwards. An idle fleet standing guard prevents both.
+
+## Requests and ranks
+
+- Governors, vassals and towns ask for things: a building, a fleet nearby for 40 days, goods, pirates cleared out. One can wait at once, one more for every seven worlds,
+  four at most. Nothing stops the clock. Ignoring one leaves somebody a little disappointed.
+- **Ten ranks**, from House to Throne without end, by worlds with vassals at three quarters. Each lets you rule one more world yourself and watch one more governor, so
+  growing pays in the thing a large realm is short of.
+
+## Pace
+
+A galaxy could be taken in about an hour. Three things changed: time runs at 0.6, 1.5 or 4 days a second (it was 1, 3 and 8), a new game has 240 systems
+instead of 150, and conquest leaves restless worlds. A new war, a siege, the fall of a world or an enemy fleet on its way to you sets the speed back to 1x and says so;
+a click on the message goes there.
 
 ## What replaces snowballing
 
@@ -376,14 +417,14 @@ show as grey patches: that is what there is to take. It is only a picture. Nothi
 
 ## Size
 
-Four sizes: 80, 150 (default), 240 or 400 systems with 12 to 46 houses. A big map stays manageable because lords run most
+Four sizes: 80, 150, 240 (default) or 400 systems with 12 to 46 houses. A big map stays manageable because lords run most
 of a realm, distant houses only matter through your neighbours, and taking an empty system costs an outpost. Zoomed out,
 the map shows houses and not systems.
 
 ## How the three layers connect
 
 ```
- STATION  residents -> work -> alloy, haulers, supply, ships
+ WORLDS   residents -> work -> alloy, haulers, supply, ships
     |          ^  each wing is crewed under a named resident; if it dies, their friends grieve
     v          |
  GALAXY   haulers, depots, fleets, lords, wars
@@ -392,26 +433,26 @@ the map shows houses and not systems.
  BATTLE   real-time fleet command, using the ships, supply and commander you actually sent
 ```
 
-- **Station to galaxy:** beds and mood set how fast people arrive. People become workers or crews.
+- **Worlds to galaxy:** homes and mood set how fast people arrive. People become workers or crews.
 - **Galaxy to battle:** ship counts, supply level and the commander's skill carry straight in.
 - **Battle to politics:** the losing commander can be captured or killed. That one person starts ransoms,
   marriages, successions and feuds. Battles end when a side's nerve breaks, not at the last ship.
-- **Battle to station:** lost wings are named people with friends aboard.
+- **Battle to home:** lost wings are named people with friends aboard.
 
 ## Keeping it from being a grind
 
 - Residents assign themselves; you can pin someone, but never have to.
-- The station trades small shortages away automatically, at a poor price.
+- Small shortages are traded away automatically, at a poor price. A standing order does it for less.
 - Governors run their own systems, and are appointed by themselves unless you turn that off. You personally manage about four systems at any empire size.
 - Any battle can be left to its commander, and it plays out in the same simulation.
 
 ## Calls I made that you may want to change
 
-1. **You can't be eliminated.** Your home station can be besieged and you can be stripped to it, but the family
+1. **You can't be eliminated.** Your home can be besieged and you can be stripped to it, but the family
    goes on. Alternative: allow a real game over, or a flight into exile.
 2. **You always play the head of the family.** When they die you become the heir you named.
 3. **Real time with pause**, not turns.
-4. **One station you build by hand.** Others would be run by lords. Alternative: several smaller ones.
+4. **Building happens on worlds.** Residents still have names, but nobody places their rooms.
 5. **Battles are wings of ships, not single ships**, because that is what Voidline Armada does well. EVE-style
    fitting of individual hulls would be a different battle game.
 6. **All acceptance rules are visible and certain.** Crusader Kings hides more. Certain is less dramatic but never
@@ -420,6 +461,8 @@ the map shows houses and not systems.
 8. **Vassals count for three quarters** when the others weigh a League. Growing through vassals is safer than through conquest, not free.
 9. **Rebels want independence.** Only a claimant wants your throne.
 10. **Crossfire stops at two extra directions (+20%)**, so splitting is worth it but five tiny fleets are not a trick.
-11. **The tree of vassals is two steps deep.** Crown, kingdom, house. A third step would be one more line in the code and a lot more to keep in your head.
-12. **Titans have no limit, only a price.** 475 alloy and the upkeep of nine cruiser wings.
-13. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.
+11. **Only your realm has unrest, rebels and pirates.** The other houses break up through their governors, by the same rules as yours.
+12. **There is no victory screen.** Ranks go up to 290 worlds and the game goes on.
+13. **The tree of vassals is two steps deep.** Crown, kingdom, house. A third step would be one more line in the code and a lot more to keep in your head.
+14. **Titans have no limit, only a price.** 475 alloy and the upkeep of nine cruiser wings.
+15. **No AI-written text.** Everything here runs offline. See the README for what adding it would involve.

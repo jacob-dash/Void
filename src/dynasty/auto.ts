@@ -1,15 +1,15 @@
-// Auto build for the player's realm: worlds, ships and station rooms, each switched on by itself.
+// Auto build for the player's realm: worlds and ships, each switched on by itself.
 // It does nothing the player could not do by hand, at the same prices, and always leaves a reserve.
 
-import { CLS_NAME, TITAN, WING_COST, direct, enemiesOf, fullName, grip, held, log, type Build, type Module, type Realm, type State, type Sys } from './core.ts';
+import { CLS_NAME, COURTS, TITAN, WING_COST, direct, enemiesOf, fullName, grip, held, jumps, log, near, type Build, type Realm, type State, type Sys } from './core.ts';
 import { haulersNeeded, queueWing, storeCap, wingPrice } from './economy.ts';
 import { wantedClass } from './gen.ts';
 import { appoint } from './politics.ts';
-import { GRID_H, GRID_W, MODS, aboard, beds, berths, canPlace, doneMods, output, power, touching } from './station.ts';
-import { RESERVE, buildBlock, buildCost, levelOf, nameOf, nextStep, purpose, selfBuilt, startBuild, waiting } from './worlds.ts';
+import { COMPANY, aboard, beds, berths } from './station.ts';
+import { RESERVE, buildBlock, buildCost, count, levelOf, maxOf, nameOf, nextStep, opener, purpose, selfBuilt, startBuild, waiting, zoneFor } from './worlds.ts';
 
-export type Kind = 'worlds' | 'ships' | 'rooms';
-export const KINDS: Kind[] = ['worlds', 'ships', 'rooms'];
+export type Kind = 'worlds' | 'ships';
+export const KINDS: Kind[] = ['worlds', 'ships'];
 /** What it leaves in the store. */
 export const KEEP = { alloy: RESERVE, credits: 30 };
 
@@ -20,11 +20,42 @@ const idle = (text: string): Step => ({ text, alloy: 0, credits: 0 });
 // ---- Worlds ------------------------------------------------------------------
 
 export { purpose };
+/** What the whole realm is short of ('' = nothing), and why. */
+export function realmNeeds(s: State, r: Realm): [Build, string][] {
+  const cap = storeCap(s, r), pop = aboard(s).length, have = (k: Build) => count(s, r.id, k), flow = r.flow ?? { food: 0, ore: 0, fuel: 0, alloy: 0 };
+  const list: [boolean, Build, string][] = [
+    [!have('yard'), 'yard', 'you have no shipyard'],
+    [!have('foundry'), 'foundry', 'nothing smelts ore'],
+    [r.food < 70 && flow.food < 0.1, 'farm', 'food is short'],
+    [berths(s) < 26 && haulersNeeded(s, r) > berths(s) + 0.4, 'port', 'haulers need berths'],
+    [have('commons') * COMPANY < pop, 'commons', 'people have nowhere to go'],
+    [r.ore > cap * 0.55 && flow.ore > 0.2, 'foundry', 'ore is piling up'],
+    [have('court') < COURTS && direct(s, r.id).length >= grip(s, r), 'court', 'you rule all you can manage'],
+    [!have('clinic'), 'clinic', 'there is no doctor'],
+    [!have('watch'), 'watch', 'nobody keeps watch'],
+    [pop >= beds(s) && pop < 48, 'city', 'every home is taken'],
+    [have('store') < 6 && (['food', 'ore', 'fuel'] as const).some(g => r[g] > cap * 0.93), 'store', 'the stores are full'],
+  ];
+  return list.filter(x => x[0]).map(x => [x[1], x[2]]);
+}
+const SUITS: Partial<Record<Build, Sys['kind']>> = { farm: 'food', foundry: 'ore', exchange: 'trade' };
+/** The best of these worlds for a building, and what has to be built there first if it is full. */
+export function bestSite(s: State, r: Realm, k: Build, list: Sys[]): { y: Sys; k: Build } | null {
+  let best: { y: Sys; k: Build } | null = null, bv = -Infinity;
+  for (const y of list) {
+    if (y.job || y.occ || y.siege || levelOf(y, k) >= maxOf(y, k)) continue;
+    const full = !!buildBlock(s, r, y, k, true), more = opener(zoneFor(k));
+    if (full && buildBlock(s, r, y, more, true)) continue;
+    const v = (SUITS[k] === y.kind ? 3 : 0) + (y.id === r.seat ? 1.5 : 0) + (levelOf(y, k) ? 1 : 0) - (full ? 2 : 0) - (y.plan === 'fortress' ? 3 : 0) - (y.unrest ?? 0) / 25 + (k === 'port' ? near(s, y.id).length * 0.8 : 0) - jumps(s, r.seat, y.id) * 0.2;
+    if (v > bv) { bv = v; best = { y, k: full ? more : k }; }
+  }
+  return best;
+}
 function worldStep(s: State, r: Realm): Step {
-  let best: { y: Sys; k: NonNullable<ReturnType<typeof nextStep>>; v: number } | null = null, busy = 0;
-  for (const y of direct(s, r.id)) {
-    if (y.job) { busy++; continue; }
-    if (y.occ || y.siege || !selfBuilt(s, y)) continue;
+  const all = direct(s, r.id), mine = all.filter(y => selfBuilt(s, y)), busy = all.filter(y => y.job).length;
+  let best: { y: Sys; k: Build; v: number } | null = null, why = '';
+  for (const y of mine) {
+    if (y.occ || y.siege || y.job) continue;
     const plan = purpose(s, y), k = nextStep(s, y, plan);
     if (!k || buildBlock(s, r, y, k, true)) continue;
     const c = buildCost(y, k);
@@ -33,9 +64,15 @@ function worldStep(s: State, r: Realm): Step {
     const v = (y.plan ? 400 : 0) + (plan === 'fortress' && y.bastion < 2 ? 200 : 0) - c.alloy;
     if (!best || v > best.v) best = { y, k, v };
   }
+  // What the realm lacks comes before making good worlds better.
+  if (!best || best.v < 100) for (const [k, reason] of realmNeeds(s, r)) {
+    if (all.some(y => y.job && (y.job.kind === k || y.job.kind === opener(zoneFor(k))))) continue;
+    const at = bestSite(s, r, k, mine);
+    if (at) { best = { ...at, v: 0 }; why = reason; break; }
+  }
   if (!best) return idle(busy ? `Building on ${busy} world${busy > 1 ? 's' : ''}` : 'Every world is built up');
   const { y, k } = best;
-  return { text: `${nameOf(y, k as Build, levelOf(y, k as Build) + 1)} on ${y.name}`, ...pick(buildCost(y, k as Build)), start: () => startBuild(s, r, y, k as Build) };
+  return { text: `${nameOf(y, k, levelOf(y, k) + 1)} on ${y.name}${why ? `, because ${why}` : ''}`, ...pick(buildCost(y, k)), start: () => startBuild(s, r, y, k) };
 }
 const pick = (c: { alloy: number; credits: number }) => ({ alloy: c.alloy, credits: c.credits });
 
@@ -65,65 +102,7 @@ function shipStep(s: State, r: Realm): Step {
   return { text: `${CLS_NAME[c]} wing`, ...pick(wingPrice(s, r, c)), start: () => queueWing(s, r, c) };
 }
 
-// ---- Station rooms -----------------------------------------------------------------
-
-/** Rooms people like, or dislike, to have next door. */
-const LIKES: [string, string, number][] = [
-  ['quarters', 'farm', 3], ['quarters', 'garden', 3], ['quarters', 'commons', 2], ['quarters', 'smelter', -5], ['quarters', 'reactor', -5], ['smelter', 'dock', 3],
-];
-/** The best free spot for a room (null = no room left in the frame). */
-export function spotFor(s: State, kind: string): [number, number] | null {
-  let best: [number, number] | null = null, bv = -Infinity;
-  for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) {
-    if (canPlace(s, kind, x, y)) continue;
-    const m: Module = { id: -1, kind, x, y, done: 0, on: true };
-    let v = 0;
-    for (const o of s.station.mods) if (touching(m, o)) {
-      v += 0.4;
-      for (const [a, b, n] of LIKES) if ((kind === a && o.kind === b) || (kind === b && o.kind === a)) v += n;
-    }
-    if (v > bv) { bv = v; best = [x, y]; }
-  }
-  return best;
-}
-/** What the station lacks most ('' = nothing), and why. */
-export function roomWanted(s: State, r: Realm): [string, string] {
-  const o = output(s), p = power(s), pop = aboard(s).length, cap = storeCap(s, r), jobs = s.station.mods.reduce((n, m) => n + MODS[m.kind].jobs, 0);
-  const n = (k: string) => doneMods(s, k);
-  const list: [boolean, string, string][] = [
-    [p.used > p.made, 'reactor', 'the lights are dimming'],
-    [!n('yard'), 'yard', 'there is no shipyard'],
-    [!n('smelter'), 'smelter', 'nothing smelts ore'],
-    [r.food < 60 && o.food < o.eat, 'farm', 'food is short'],
-    [berths(s) < 14 && haulersNeeded(s, r) > berths(s) + 0.4, 'dock', 'haulers need berths'],
-    [n('commons') * 14 < pop, 'commons', 'the Commons is packed'],
-    [pop >= beds(s) && pop < 48, 'quarters', 'every bed is taken'],
-    [!n('garden'), 'garden', 'people need somewhere quiet'],
-    [r.ore > cap * 0.55 && jobs < pop + 6, 'smelter', 'ore is piling up'],
-    [direct(s, r.id).length > grip(s, r) && !n('office'), 'office', 'you rule more worlds than you can manage'],
-    [!n('clinic'), 'clinic', 'there is no doctor'],
-    [!n('guard'), 'guard', 'nobody keeps watch'],
-    [n('vault') < 3 && (['food', 'ore', 'fuel'] as const).some(g => r[g] > cap * 0.93), 'vault', 'the stores are full'],
-  ];
-  const w = list.find(x => x[0]);
-  if (!w) return ['', ''];
-  // Nothing gets switched on without power for it.
-  if (w[1] !== 'reactor' && p.used + MODS[w[1]].power > p.made) return ['reactor', `the next ${MODS[w[1]].name.toLowerCase()} needs power`];
-  return [w[1], w[2]];
-}
-function roomStep(s: State, r: Realm): Step {
-  const now = s.station.mods.find(m => m.done > s.day);
-  if (now) return idle(`Building: ${MODS[now.kind].name}, ${Math.ceil(now.done - s.day)} days`);
-  if (s.systems[r.seat].occ) return idle('Your home station is occupied');
-  const [kind, why] = roomWanted(s, r);
-  if (!kind) return idle('Nothing is missing');
-  const at = spotFor(s, kind);
-  if (!at) return idle(`No space left for: ${MODS[kind].name}`);
-  const d = MODS[kind];
-  return { text: `${d.name}, because ${why}`, ...pick(d), start: () => { r.alloy -= d.alloy; r.credits -= d.credits; s.station.mods.push({ id: s.next++, kind, x: at[0], y: at[1], done: s.day + d.days, on: true }); return ''; } };
-}
-
-const STEP: Record<Kind, (s: State, r: Realm) => Step> = { worlds: worldStep, ships: shipStep, rooms: roomStep };
+const STEP: Record<Kind, (s: State, r: Realm) => Step> = { worlds: worldStep, ships: shipStep };
 export const nextUp = (s: State, k: Kind): Step => STEP[k](s, s.realms[s.player]);
 /** What is still short for a step, reserve included ('' = nothing). */
 export function short(r: Realm, d: Step): string {
@@ -134,7 +113,7 @@ export function short(r: Realm, d: Step): string {
 /** Who gets the alloy first. A weak fleet or a war puts ships in front, otherwise the realm grows. */
 export function order(s: State, r: Realm): Kind[] {
   const thin = worth(wingsOf(s, r)) < fleetGoal(s, r) * (enemiesOf(s, r.id).length ? 1 : 0.6);
-  return thin ? ['ships', 'rooms', 'worlds'] : ['rooms', 'worlds', 'ships'];
+  return thin ? ['ships', 'worlds'] : ['worlds', 'ships'];
 }
 export function autoTick(s: State): void {
   const r = s.realms[s.player], on = r?.autoBuild;
@@ -150,7 +129,7 @@ export function autoTick(s: State): void {
     if (!d.start) continue;
     // Save up for the first thing on the list instead of spending it on the second.
     if (short(r, d) || r.orders.length) return;
-    if (!d.start()) log(s, k === 'rooms' ? 'station' : 'realm', `Auto build: ${d.text}.`, k !== 'ships');
+    if (!d.start()) log(s, 'realm', `Auto build: ${d.text}.`, k !== 'ships');
     return;
   }
 }

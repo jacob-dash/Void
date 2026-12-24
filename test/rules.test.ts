@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { WING_COST, WING_SIZE, me, points } from '../src/dynasty/core.ts';
 import { split } from '../src/dynasty/actions.ts';
 import { newState } from '../src/dynasty/gen.ts';
-import { canPlace } from '../src/dynasty/station.ts';
 import { queueWing } from '../src/dynasty/economy.ts';
 import { tick } from '../src/dynasty/sim.ts';
 import { SHIP_DEFS, SQUAD_COST } from '../src/battle/sim/defs.ts';
@@ -22,13 +21,6 @@ test('splitting a fleet keeps every ship and crew', () => {
   assert.ok(Math.abs(points(f.ships) + points(g.ships) - before) < 1e-6);
   assert.equal(s.station.people.filter(p => p.fleet).length, crew);
   assert.equal(s.station.people.filter(p => p.fleet === g.id).length, 2);
-});
-test('rooms must touch and fit', () => {
-  const s = newState({ seed: 5 });
-  assert.equal(canPlace(s, 'quarters', 0, 0), 'Must touch another room');
-  assert.equal(canPlace(s, 'quarters', 6, 3), 'Something is already there');
-  assert.equal(canPlace(s, 'quarters', 15, 5), 'Outside the frame');
-  assert.equal(canPlace(s, 'quarters', 8, 6), '');
 });
 test('an ordered wing is built, crewed and joins the fleet at home', () => {
   const s = newState({ seed: 5 }), f = s.fleets.find(x => x.realm === s.player)!, n = f.wings[3];

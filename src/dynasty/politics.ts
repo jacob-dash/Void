@@ -6,7 +6,7 @@ import {
   type Char, type Fleet, type Goal, type Realm, type State, type War,
 } from './core.ts';
 import { CLAIM, HAULER, depotFor, haulersNeeded, jumps, orderFleet, queueWing, trade, wingPrice } from './economy.ts';
-import { FORT_MAX, buildBlock, buildCost, covered, gate, maxOf, nextStep, reach, shields, siegeNeed, startBuild, styleOf, wall } from './worlds.ts';
+import { FORT_MAX, buildBlock, buildCost, count, covered, gate, maxOf, nextStep, reach, shields, siegeNeed, startBuild, styleOf, wall } from './worlds.ts';
 import { roomUnder, submit, vassalTick } from './vassals.ts';
 import { bestPromise, candidate, exileTick, hosted, passedBy } from './claims.ts';
 import { guards, hasDeal, signTrade, tradeOffer } from './deals.ts';
@@ -21,7 +21,7 @@ import { bestCommander, bestFor, buildWings, makeFleet, openSector, wantedClass 
 import {
   TIE, children, court, family, heirs, inLaw, inherit, loyalty, makeChar, newMinorDyn, opinion, remember, setDeathHooks, sum,
 } from './people.ts';
-import { doneMods } from './station.ts';
+
 import {
   canKneel, favour, hostOf, hostage, leaveHost, raiseHost, makePeace, spoils, noTerms, peaceReasons, release, secede, startWar, termCost, wardFrom,
   type Terms,
@@ -165,7 +165,7 @@ export function rebels(s: State, r: Realm, lead: number): number[] {
 }
 
 function plots(s: State, r: Realm): void {
-  const watch = (r.id === s.player ? 1 / (1 + 0.35 * doneMods(s, 'guard')) : 1) * (1 - 0.05 * (seated(s, r, 'spy')?.skills.guile ?? 0)) * (1 - 0.02 * (ruler(s, r)?.skills.guile ?? 0));
+  const watch = (r.id === s.player ? 1 / (1 + 0.35 * Math.min(3, count(s, r.id, 'watch'))) : 1) * (1 - 0.05 * (seated(s, r, 'spy')?.skills.guile ?? 0)) * (1 - 0.02 * (ruler(s, r)?.skills.guile ?? 0));
   for (const key in r.lords) {
     const id = Number(key), l = r.lords[id], c = s.chars[id];
     if (!alive(c) || !l) continue;
@@ -830,8 +830,10 @@ function farGate(s: State): void {
   const top = all.slice().sort((a, b) => realmPower(s, b.id) - realmPower(s, a.id))[0];
   const second = all.filter(r => r !== top).reduce((n, r) => Math.max(n, realmPower(s, r.id)), 0);
   const big = share(s, top.id);
-  if (!(big > 0.46 || all.length < 4 || (big > 0.36 && realmPower(s, top.id) > 2.4 * second))) return;
-  s.told.gate = s.day + 14 * YEAR;
+  // There is always somebody out there of your own size, so there is always somewhere to go next.
+  const mine = top.id === s.player && !s.autopilot && big > 0.22 && realmPower(s, top.id) > 1.5 * second;
+  if (!(big > 0.46 || all.length < 4 || mine || (big > 0.36 && realmPower(s, top.id) > 2.4 * second))) return;
+  s.told.gate = s.day + (mine ? 10 : 14) * YEAR;
   const r = openSector(s, Math.max(1100, realmPower(s, top.id) * 0.95));
   if (!s.autopilot) queueEvent(s, 'farGate', { realm: r.id });
 }
@@ -869,7 +871,7 @@ export function commandTick(s: State): void {
       const c = seated(s, r, p);
       if (r.council[p] && (!c || c.id === r.ruler || !adult(s, c))) r.council[p] = 0;
       // Other houses fill their seats by themselves.
-      if (!r.council[p] && auto(s, r) && day % 30 === r.id % 30) { const b = bestFor(s, r, p); if (b) r.council[p] = b.id; }
+      if (!r.council[p] && day % 30 === r.id % 30 && (auto(s, r) || r.autoBuild?.council !== false)) { const b = bestFor(s, r, p); if (b) { if (auto(s, r)) r.council[p] = b.id; else seat(s, r, p, b.id); } }
     }
   }
   for (const f of s.fleets) {

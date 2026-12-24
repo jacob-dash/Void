@@ -3,13 +3,15 @@
 
 import {
   YEAR, allied, chance, clamp, crown, enemiesOf, has, held, hostile, jumps, log, me, near, neighbours, realmPower, ruler, sameCrown, seated, vassals,
-  type Realm, type State, type Sys,
+  type Realm, type State, type Sys, type Ware,
 } from './core.ts';
 import { opinion, remember, sum, type Reason } from './people.ts';
 import type { Offer } from './actions.ts';
 import { declare } from './politics.ts';
 import { roomUnder } from './vassals.ts';
 import { give, hostage } from './war.ts';
+import { ANGER } from './order.ts';
+import { BUY, SELL, WARES } from './economy.ts';
 import { gate } from './worlds.ts';
 import { survey } from './trade.ts';
 import { offLimits } from './pacts.ts';
@@ -37,6 +39,38 @@ export function signTrade(s: State, r: Realm, by = me(s)): void {
   survey(s);
   log(s, 'world', `${by.name} and ${r.name} sign a trade treaty.`, by.id === s.player || r.id === s.player);
 }
+
+// ---- Supply contracts ----------------------------------------------------------------------------------
+
+/** Units a day, years one lasts, and how many you can run at once. */
+export const CONTRACT = { food: 2, ore: 2, fuel: 2, alloy: 1 } as const, CONTRACT_YEARS = 5, CONTRACTS = 6;
+/** Cheaper than the free traders, dearer than nothing. */
+export const contractPrice = (g: Ware, buy: boolean) => Math.round((buy ? BUY[g] * 0.8 : SELL[g] * 1.8) * 100) / 100;
+export const contractsOf = (s: State, r: number) => (s.supply ?? []).filter(d => d.from === r || d.to === r);
+/** Would they send you these goods every day (buy), or take them off your hands? */
+export function supplyOffer(s: State, r: Realm, g: Ware, buy: boolean): Offer {
+  const p = me(s), b = ruler(s, r), own = held(s, r.id).filter(y => y.kind === (g === 'alloy' ? 'ore' : g)).length, out: Reason[] = [{ v: -6, text: 'A promise for years' }];
+  out.push({ v: Math.round(opinion(s, b, ruler(s, p)) * 0.4), text: 'What they think of you' });
+  const have = r[g] - (g === 'alloy' ? 150 : 90);
+  out.push({ v: Math.round(clamp(((buy ? 1 : -1) * have) / 6, -28, 18)), text: have > 0 ? `Their stores are full of ${g}` : `They are short of ${g} themselves` });
+  if (own) out.push({ v: Math.min(12, own * 3) * (buy ? 1 : -1), text: g === 'alloy' ? 'They mine the ore for it' : `${own} of their worlds make it` });
+  if (b.motive === 'wealth' || has(b, 'greedy')) out.push({ v: 10, text: 'Loves money' });
+  if (hasDeal(s, 'trade', p.id, r.id)) out.push({ v: 12, text: 'You have a treaty' });
+  if (r.liege === p.id) out.push({ v: 10, text: 'Sworn to you' });
+  return offer(out, contractsOf(s, p.id).some(d => (d.from === r.id || d.to === r.id) && d.good === g) ? 'You have one already' : contractsOf(s, p.id).length >= CONTRACTS ? `${CONTRACTS} contracts at most` : hostile(s, p.id, r.id) ? 'You are at war'
+    : contractsOf(s, r.id).filter(d => d.from === r.id).length >= 2 && buy ? 'They have promised enough already' : jumps(s, r.seat, p.seat) > 14 ? 'Too far away' : p.toll === 2 && r.liege !== p.id ? 'Your gates are shut' : !buy && r.credits < 80 ? 'They cannot pay' : '');
+}
+export function signSupply(s: State, r: Realm, g: Ware, buy: boolean): void {
+  (s.supply ??= []).push({ id: s.next++, from: buy ? r.id : s.player, to: buy ? s.player : r.id, good: g, rate: CONTRACT[g], price: contractPrice(g, buy), until: s.day + CONTRACT_YEARS * YEAR, ok: true });
+  log(s, 'world', `${r.name} will ${buy ? 'send you' : 'take'} ${CONTRACT[g]} ${g} a day for ${CONTRACT_YEARS} years.`, true);
+}
+export const endSupply = (s: State, id: number) => { s.supply = s.supply?.filter(d => d.id !== id); };
+/** Everybody who would say yes, best first. */
+export function suppliers(s: State, g: Ware, buy: boolean): { r: Realm; o: Offer }[] {
+  const near2 = Object.values(s.realms).filter(r => r.alive && !r.reaver && r.id !== s.player && jumps(s, r.seat, me(s).seat) <= 14);
+  return near2.map(r => ({ r, o: supplyOffer(s, r, g, buy) })).filter(x => !x.o.block).sort((a, b) => sum(b.o.reasons) - sum(a.o.reasons));
+}
+export const allWares = WARES;
 
 // ---- Guarantee -----------------------------------------------------------------------------------------
 
@@ -73,7 +107,7 @@ export function buyOffer(s: State, id: number): Offer {
 export function buyLand(s: State, id: number): void {
   const y = s.systems[id], r = s.realms[y.owner], price = landPrice(y);
   me(s).credits -= price; r.credits += price;
-  give(s, id, s.player);
+  give(s, id, s.player, ANGER.bought);
   log(s, 'realm', `${r.name} sells you ${y.name} for ${price} credits.`, true);
 }
 

@@ -1,10 +1,10 @@
 // Ordering ships, from anywhere: the button on the map, the alert after a defeat, key B, and the
-// Ships tab of the station all show the same thing. Nothing here is ever greyed out for lack of
+// Ships tab of the Worlds screen all show the same thing. Nothing here is ever greyed out for lack of
 // alloy: what cannot be paid for yet waits its turn.
 
 import { CLS_NAME, CLS_USE, DOCKED, PAY, TITAN, WING_COST, mouths, me, points, vassals, type State } from '../dynasty/core.ts';
-import { doneMods, output } from '../dynasty/station.ts';
-import { HIRED, LOT, bookCost, bookDays, buildDays, emergency, lostWings, lotPrice, orderWings, queueWing, shortHanded, wingBlock, wingPrice, yardSpeed } from '../dynasty/economy.ts';
+import { count as built } from '../dynasty/worlds.ts';
+import { HIRED, LOT, bookCost, bookDays, buildDays, emergency, industry, lostWings, lotPrice, orderWings, queueWing, shortHanded, wingBlock, wingPrice, yardSpeed } from '../dynasty/economy.ts';
 import { sendShips, shipsOffer } from '../dynasty/vassals.ts';
 import { autoRow } from './autobox.ts';
 import { G, acts, ask, btn, esc, meter, n0, open, tip, toast, wingTip } from './ctx.ts';
@@ -17,14 +17,14 @@ const count = (list: number[]) => { const n = new Array(10).fill(0) as number[];
 function holdUps(s: State): string {
   const r = me(s), out: string[] = [];
   const row = (text: string, b = '') => out.push(`<div class="alert info" style="cursor:default;display:flex;gap:8px;align-items:center;justify-content:space-between"><span>${text}</span>${b}</div>`);
-  if (s.systems[r.seat].occ) row('Your home station is occupied. Nothing can be built until it is free.');
-  if (!doneMods(s, 'yard')) row('No shipyard: your people bolt ships together by hand, slowly.', btn('Build a yard', 'screen', 'station', { cls: 'mini' }));
-  if (shortHanded(s, r)) row(`Too few people aboard to spare any. Wings get hired crews for ${HIRED} credits more.`);
+  if (s.systems[r.seat].occ) row('Your home world is occupied. Nothing can be built until it is free.');
+  if (!built(s, r.id, 'yard')) row('No shipyard: your people bolt ships together by hand, slowly.', btn('Build a yard', 'tab', 'stations', { cls: 'mini' }));
+  if (shortHanded(s, r)) row(`Too few people at home to spare any. Wings get hired crews for ${HIRED} credits more.`);
   const next = r.orders[0];
   if (next && r.queue.length < 2) {
     const no = wingBlock(s, r, next), lot = lotPrice(s, r, 'alloy', true);
-    if (no.includes('alloy')) row(`Waiting for alloy: the next ${CLS_NAME[next].toLowerCase()} wing needs ${wingPrice(s, r, next).alloy}, you have ${n0(r.alloy)}. Your smelters make about ${(output(s).melt * 0.8).toFixed(1)} a day.`, btn(`Buy ${LOT} for ${lot} cr`, 'trade', 'alloy', { b: 1, cls: 'mini', off: r.credits < lot ? `Needs ${lot} credits` : '' }));
-    else if (no) row(`Waiting for credits: the next ${CLS_NAME[next].toLowerCase()} wing needs ${wingPrice(s, r, next).credits}, you have ${n0(r.credits)}.`);
+    if (no.includes('alloy')) row(`Waiting for alloy: the next ${CLS_NAME[next].toLowerCase()} wing needs ${wingPrice(s, r, next).alloy}, you have ${n0(r.alloy)}. Your foundries make about ${industry(s).makes.toFixed(1)} a day.`, btn(`Buy ${LOT} for ${lot} cr`, 'buyLots', 'alloy', { b: 1, cls: 'mini', off: r.credits < lot ? `Needs ${lot} credits` : '' }));
+    else if (no) row(`Waiting for credits: the next ${CLS_NAME[next].toLowerCase()} wing needs ${wingPrice(s, r, next).credits}, you have ${n0(r.credits)}. The yard sells spare alloy for it.`);
   }
   return out.join('');
 }

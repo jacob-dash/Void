@@ -6,7 +6,7 @@ import {
 } from '../dynasty/core.ts';
 import { SHELTER, claimants, hosted, shelter, shelterOffer } from '../dynasty/claims.ts';
 import { STIR, TREATIES, buyLand, buyOffer, caught, dealsOf, dropDeals, guardOffer, hasDeal, landPrice, signGuard, signTrade, stir, stirBlock, stirs, tradeOffer, urge, urgeOffer } from '../dynasty/deals.ts';
-import { SKILLS, SKILL_NAME, UNTIL, findTeachers, inChair, learns, limit, skillUse, subject, teacher, teachers, young } from '../dynasty/school.ts';
+import { SKILLS, SKILL_NAME, UNTIL, inChair, learns, limit, skillUse, subject, teacher, teachers, young } from '../dynasty/school.ts';
 import { heirs, remember } from '../dynasty/people.ts';
 import { turnVassals } from '../dynasty/compact.ts';
 import { TREATY } from '../dynasty/trade.ts';
@@ -52,8 +52,7 @@ export function nextGen(s: State): string {
   return `<h2 style="font-size:16px">The next generation</h2>
   <div class="heir top"><i></i><span></span>${[['Rules', 'Worlds they can run themselves'], ['Governs', 'Governed worlds they can keep an eye on'], ['Vassals', 'Oaths they can keep'], ['Liked', 'What everybody thinks of them before anything has happened']].map(([a, b]) => `<small${tip(b)}>${a}</small>`).join('')}<i></i></div>
   ${row(boss, false)}${list.map((c, i) => row(c, i === 0)).join('') || '<small>No heir. Marry somebody, or the house ends with you.</small>'}
-  ${kids.length ? `<h3>In training</h3>${kids.slice(0, 8).map(c => { const m = teacher(s, c), p = learns(s, c); return `<div class="kv"><span>${link(s, c, c.name)}, ${age(s, c)}</span><span>${SKILL_NAME[subject(c)]} ${c.skills[subject(c)]}${m ? ` with ${esc(m.name)}, ${n0(p * 100)}%/year` : ''} ${btn(m && p ? 'change' : 'find teacher', 'teach', c.id, { cls: 'mini' })}</span></div>`; }).join('')}` : ''}
-  <div class="check top ${r.autoBuild?.school !== false ? 'on' : ''}" data-act="autoTeach"><i></i><div class="grow">Find teachers for them by itself<small>Once a year, for everyone of the family who is learning nothing.</small></div></div>`;
+  ${kids.length ? `<h3>In training</h3>${kids.slice(0, 8).map(c => { const m = teacher(s, c), p = learns(s, c); return `<div class="kv"><span>${link(s, c, c.name)}, ${age(s, c)}</span><span>${SKILL_NAME[subject(c)]} ${c.skills[subject(c)]}${m ? ` with ${esc(m.name)}, ${n0(p * 100)}%/year` : ''} ${btn(m && p ? 'change' : 'find teacher', 'teach', c.id, { cls: 'mini' })}</span></div>`; }).join('')}` : ''}`;
 }
 
 // ---- Claims -----------------------------------------------------------------------------------------------
@@ -122,7 +121,6 @@ Object.assign(acts, {
   urge: (a: string, b: string) => { const v = rm(a), t = rm(b); if (v && t && serves(G.s, v.id, G.s.player) && urgeOffer(G.s, v, t).ok && urge(G.s, v, t)) toast(`${v.name} marches on ${t.name}.`, 'war'); },
   buyLand: (a: string) => { if (buyOffer(G.s, Number(a)).ok) { buyLand(G.s, Number(a)); toast(`${G.s.systems[Number(a)].name} is yours.`); } },
   shelter: (a: string, b: string) => { const c = ch(a); if (c && shelterOffer(G.s, c, Number(b)).ok) { shelter(G.s, c); toast(`${c.name} lives at your court now.`); } },
-  autoTeach: () => { const r = me(G.s), on = r.autoBuild?.school !== false; r.autoBuild = { worlds: false, ships: false, rooms: false, ...r.autoBuild, school: !on }; if (!on) findTeachers(G.s, r); },
   teach: (a: string) => open(() => {
     const s = G.s, c = ch(a);
     if (!alive(c)) return '';

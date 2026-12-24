@@ -291,7 +291,7 @@ export function lifeTick(s: State): void {
     }
     // Ageing: gentle until the sixties.
     const p = a < 50 ? 0.0006 : a < 60 ? 0.008 : a < 70 ? 0.03 : a < 80 ? 0.085 : 0.25;
-    const clinic = c.realm === s.player && s.station.mods.some(m => m.kind === 'clinic' && m.done <= s.day) ? 0.65 : 1;
+    const clinic = c.realm === s.player && s.systems.some(y => y.owner === c.realm && !y.occ && !!y.extra?.includes('clinic')) ? 0.65 : 1;
     if (chance(s, p * clinic * (days / YEAR))) { kill(s, c, a < 50 ? pick(s, ['died in a docking accident', 'died of a sudden fever', 'was lost on a survey flight']) : 'died of old age'); continue; }
     // Children.
     if (c.fem && c.spouse && a < 44 && !c.heldBy) {

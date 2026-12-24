@@ -5,7 +5,8 @@ import { sum, type Reason } from '../dynasty/people.ts';
 import type { Offer } from '../dynasty/actions.ts';
 import { charFace } from './portrait.ts';
 
-export type Screen = 'map' | 'planet' | 'station' | 'court' | 'world' | 'log';
+export type Screen = 'map' | 'planet' | 'worlds' | 'court' | 'world' | 'log';
+export type Tab = 'worlds' | 'stations' | 'market' | 'people' | 'ships';
 export interface Modal { html: () => string; cls?: string; /** Escape and outside clicks close it. */ free?: boolean }
 export const G = {
   s: null as unknown as State,
@@ -17,14 +18,13 @@ export const G = {
   /** System the map should bring into view (-1 = none). */
   look: -1,
   fleet: 0,
-  mod: 0,
   res: 0,
   who: 0,
   /** Diplomacy: the house and the person being looked at. */
   realm: 0,
   them: 0,
   near: 'near' as 'near' | 'tied' | 'all',
-  tab: 'rooms' as 'rooms' | 'ships' | 'people' | 'worlds',
+  tab: 'worlds' as Tab,
   mine: true,
   modal: null as Modal | null,
   /** Resource totals per day, for the rolling rates in the top bar. */
@@ -37,13 +37,15 @@ export const close = () => { G.modal = null; };
 export const go = (screen: Screen) => { G.screen = screen; };
 
 const toasts = () => document.getElementById('toasts')!;
-export function toast(text: string, cls = ''): void {
+/** `to` = a system: the message stays longer and a click goes there. */
+export function toast(text: string, cls = '', to = -1): void {
   if (!text) return;
   const el = document.createElement('div');
-  el.className = `toast ${cls}`; el.textContent = text;
+  el.className = `toast ${cls} ${to >= 0 ? 'go' : ''}`; el.textContent = text;
+  if (to >= 0) { el.dataset.act = 'sys'; el.dataset.a = String(to); }
   toasts().append(el);
-  while (toasts().children.length > 3) toasts().firstChild!.remove();
-  setTimeout(() => el.remove(), 5200);
+  while (toasts().children.length > 4) (toasts().querySelector('.toast:not(.go)') ?? toasts().firstChild as Element).remove();
+  setTimeout(() => el.remove(), to >= 0 ? 12000 : 5200);
 }
 
 export const esc = (t: string) => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

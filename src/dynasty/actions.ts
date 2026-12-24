@@ -13,7 +13,7 @@ import { hasDeal } from './deals.ts';
 import { calmTrees, pactBlock, pactReasons } from './pacts.ts';
 import { bestCommander, makeFleet } from './gen.ts';
 import { kin, kill, makeChar, marry, newMinorDyn, opinion, remember, single, sum, type Reason } from './people.ts';
-import { MODS, berths, canPlace } from './station.ts';
+import { berths } from './station.ts';
 import { hostage, joinWar, release, sideOf } from './war.ts';
 
 export interface Offer { ok: boolean; reasons: Reason[]; block: string }
@@ -245,39 +245,12 @@ export function develop(s: State, id: number, k: Build): string {
 }
 export function haulerBlock(s: State): string {
   const r = me(s);
-  return r.haulers >= berths(s) ? 'No free berth. Build a dock.' : lacks(r, HAULER);
+  return r.haulers >= berths(s) ? 'No free berth. Build a port.' : lacks(r, HAULER);
 }
 export function buyHauler(s: State): string {
   const no = haulerBlock(s);
   if (!no) { pay(me(s), HAULER); me(s).haulers++; }
   return no;
-}
-export function buyModule(s: State, kind: string, x: number, y: number): string {
-  const d = MODS[kind];
-  const no = canPlace(s, kind, x, y) || lacks(me(s), d);
-  if (no) return no;
-  pay(me(s), d);
-  s.station.mods.push({ id: s.next++, kind, x, y, done: s.day + d.days, on: true });
-  return '';
-}
-export function scrapModule(s: State, id: number): string {
-  const m = s.station.mods.find(q => q.id === id);
-  if (!m || m.kind === 'hall') return 'The Great Hall stays';
-  // Refuse if it would cut the station in two.
-  const rest = s.station.mods.filter(q => q !== m);
-  const seen = new Set([rest[0]]), open = [rest[0]];
-  while (open.length) {
-    const a = open.pop()!;
-    for (const b of rest) if (!seen.has(b)) {
-      const da = MODS[a.kind], db = MODS[b.kind];
-      const ox = Math.min(a.x + da.w, b.x + db.w) - Math.max(a.x, b.x), oy = Math.min(a.y + da.h, b.y + db.h) - Math.max(a.y, b.y);
-      if ((ox === 0 && oy > 0) || (oy === 0 && ox > 0)) { seen.add(b); open.push(b); }
-    }
-  }
-  if (seen.size !== rest.length) return 'That would cut the station in two';
-  s.station.mods = rest;
-  me(s).alloy += MODS[m.kind].alloy * 0.5;
-  return '';
 }
 
 // ---- Council and fleets -------------------------------------------------------------------

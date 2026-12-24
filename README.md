@@ -1,11 +1,11 @@
-# Voidline Dynasties (working title)
+# Void
 
-A small space strategy game about a family, a station and supply lines. No tech tree. Single player, runs in a
+A small space strategy game about a family, its worlds and supply lines. No tech tree. Single player, runs in a
 browser on this PC, no network and no AI calls. The design and the reasons behind it: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Start
 
-Double click `Start Voidline Dynasties.cmd`, or:
+Double click `Start Void.cmd`, or:
 
 ```
 npm install
@@ -19,17 +19,18 @@ it you can still leave battles to your commander. The game saves itself in the b
 
 | | |
 |---|---|
-| Space, + and - | Pause, speed |
-| 1 2 3 4 5 | Galaxy, Station, Court (your own people), Diplomacy (everyone else), Chronicle |
+| Space, + and - | Pause, speed (1x, 2x, 3x) |
+| 1 2 3 4 5 | Galaxy, Worlds (everything you own, the market, your people), Court (your own people), Diplomacy (everyone else), Chronicle |
 | M, H | The whole galaxy, home |
 | B | Build ships, and rebuild what you lost |
-| N | Auto build on or off: worlds, ships and station rooms. Each has its own switch on the left of the galaxy map |
+| N | Auto build on or off: worlds and ships. Each has its own switch on the left of the galaxy map |
 | T | Show or hide the trade roads |
 | G | Put the selected fleet on guard where it is, or stand it down |
 | Left click | Select. Drag pans, the wheel zooms |
 | Right click | With no fleet selected: open that world and build it up. With one selected: send it there, or hunt down the enemy fleet you clicked |
 | Double click, Enter | Open the world, whatever is selected |
-| Escape | Close, or drop what you are placing |
+| Click on a message | Go there: a war, a siege, pirates, rebels |
+| Escape | Close |
 
 In battle: drag to select, right click to move or attack, right drag to draw a line, J jump, H hold, Q halt, Ctrl+1-9 groups,
 F1 for the list.
@@ -44,11 +45,12 @@ F1 for the list.
   `law.ts` is institutions; `claims.ts` is claimants and wars for a throne; `school.ts` is what skills do and teaching;
   `pacts.ts` is what makes and breaks a pact and what a crown's word means for its vassals; `deals.ts` is treaties, guarantees, buying worlds, stirring trouble and sending a vassal to war;
   `trade.ts` is trade roads, tolls and shut gates;
+  `order.ts` is unrest, rebels and pirates; `asks.ts` is requests and ranks; `station.ts` is the people who live on your worlds;
   `auto.ts` is auto build for the player's realm;
   `minds.ts` is how a ruler's character shapes a war; `migrate.ts` brings old saves up to date.
 - `src/battle/` the battle: `sim/` (fixed step, headless), `render/` (WebGL2), `ui/`. Adapted from Voidline Armada.
   `setup.ts` turns a clash on the map into a battle; `finishBattle` in `dynasty/war.ts` takes the survivors back.
-- `src/ui/` the screens. `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use.
+- `src/ui/` the screens. `realm.ts` is Worlds with the market, `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use.
   `land.ts` paints who owns the space between the systems. `yard.ts` is ordering ships, `crown.ts` is your realm's name, its vassals and institutions. `affairs.ts` is claims, deals, skills and the next generation. `planet.ts` and `worldview.ts` are the screen of one world, `surface.ts` its districts, slots and queue, `icons.ts` the drawn building icons.
   Panels are HTML strings with `data-act` buttons; the maps are canvases.
 

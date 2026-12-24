@@ -13,6 +13,7 @@ import { bestCommander, buildWings, makeFleet, makeRealm } from './gen.ts';
 import { COLORS, children, court, kill, remember, type Reason } from './people.ts';
 import { stationThought } from './station.ts';
 import { bombard, callGarrison, covered, coverFort, fleetRoute, foldGarrisons, gate, siegeForecast } from './worlds.ts';
+import { ANGER } from './order.ts';
 import { installRuler } from './houses.ts';
 import { answers, submit, unbind } from './vassals.ts';
 import { turnVassals } from './compact.ts';
@@ -93,7 +94,13 @@ export function startWar(s: State, att: number, def: number, goal: Goal): War | 
   }
   // The next in line does not always wait for its turn.
   if ((goal.kind === 'claim' || goal.kind === 'fealty') && raids(s, a) > 1) for (const r of fearful(s, a, d)) if (!sideOf(w, r.id) && !hostage(s, r.id, att) && chance(s, FEAR)) { log(s, 'war', `${r.name} fears to be next.`, att === s.player); joinWar(s, w, r.id, -1); }
+  // Nobody finds out from a line in a list that they are at war.
+  if (sideOf(w, s.player) && (att !== s.player || w.def.length > 1)) news(s, w, 0);
   return w;
+}
+/** Tell the player about a war of theirs: that it began (0), or who came into it. */
+function news(s: State, w: War, who: number): void {
+  if (!s.autopilot && !s.events.some(e => e.kind === 'warNews' && e.d.war === w.id)) queueEvent(s, 'warNews', { war: w.id, who });
 }
 /** Chance that a realm which could be next comes to the help of its neighbour. */
 export const FEAR = 0.4;
@@ -113,6 +120,8 @@ export function joinWar(s: State, w: War, r: number, side: 1 | -1): void {
   if (s.realms[mates[0]]?.liege === r) mates.unshift(r); else mates.push(r);
   s.realms[r].lastWar = s.day;
   log(s, 'war', `${s.realms[r].name} joins on the side of ${s.realms[mates[0] === r ? mates[1] : mates[0]].name}.`, w.att.concat(w.def).includes(s.player));
+  // Vassals of somebody already in it come with their crown, and are not news.
+  if (w.start < s.day && r !== s.player && sideOf(w, s.player) === -side && !mates.includes(crown(s, r))) news(s, w, r);
   callVassals(s, w, r, side);
 }
 /** One realm steps out of a war. If nobody is left on a side, it is over. */
@@ -661,6 +670,7 @@ export function makePeace(s: State, w: War, winner: number, loser: number, t: Te
   }
   if (w.goal.kind === 'freedom' && winner === w.def[0] && favour(w, winner) > 45 && s.realms[loser].alive && !t.kneel) crush(s, lr, wr);
   homeward(s, w);
+  if (mine && winner !== s.player && loser !== s.player && !s.autopilot) queueEvent(s, 'warOver', { a: winner, b: loser, got: got.join(', ') });
   log(s, 'war', `Peace between ${wr.name} and ${lr.name}${got.length ? `: ${wr.name} gains ${got.join(', ')}` : ', with nothing changed'}.`, mine);
 }
 
@@ -672,8 +682,11 @@ function homeward(s: State, w: War): void {
 }
 
 /** Move a system to a new realm, cleanly. */
-export function give(s: State, id: number, to: number): void {
+export function give(s: State, id: number, to: number, anger = ANGER.taken): void {
   const y = s.systems[id], old = s.realms[y.owner];
+  // People who come home are glad of it. Everybody else needs years.
+  y.unrest = !to || y.was === to ? 0 : Math.max(y.unrest ?? 0, anger);
+  if (old && anger === ANGER.taken) y.was = y.was === to ? 0 : old.id;
   if (old && y.lord) {
     const lord = y.lord;
     y.lord = 0;

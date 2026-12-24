@@ -124,7 +124,7 @@ test('the garrison fights beside a fleet of ours and goes back to its walls', ()
   assert.ok(mine.power > fleetPower(s, own) * 2);
   finishBattle(s, s.battle!, autoResolve(s, s.battle!));
   assert.ok(!s.fleets.some(x => x.fort));
-  assert.ok(y.garr < 900);
+  assert.ok(y.garr < garrCap(y) * 0.9);
 });
 test('a gate in a crossing puts the worlds behind it out of reach', () => {
   const s = newState({ seed: 9, size: 'large' }), r = me(s);

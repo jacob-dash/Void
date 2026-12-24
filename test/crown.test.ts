@@ -39,7 +39,7 @@ test('a lost fleet comes back from one order, without a shipyard or spare people
     const was = strength(s, r.id), wings = s.fleets.filter(f => f.realm === r.id).reduce((n, f) => n + f.wings.reduce((a, b) => a + b, 0), 0);
     s.fleets = s.fleets.filter(f => f.realm !== r.id);
     s.station.people = s.station.people.filter(p => !p.fleet);
-    if (bare) { s.station.mods = s.station.mods.filter(m => m.kind !== 'yard'); s.station.people.length = 5; }
+    if (bare) { const h = s.systems[r.seat]; h.extra = h.extra!.filter(k => k !== 'yard'); s.station.people.length = 5; }
     const lost = lostWings(s, r);
     assert.equal(lost.reduce((a, b) => a + b, 0), wings);
     assert.ok(bookCost(s, r, lost).alloy > r.alloy);
@@ -62,7 +62,7 @@ test('no new game starts with a lord on a world that is not ours', () => {
 });
 test('only money can hold a wing up', () => {
   const s = newState({ seed: 11, size: 'small' }), r = me(s);
-  s.station.mods = s.station.mods.filter(m => m.kind !== 'yard'); s.station.people.length = 3;
+  { const h = s.systems[r.seat]; h.extra = h.extra!.filter(k => k !== 'yard'); } s.station.people.length = 3;
   r.alloy = r.credits = 500;
   assert.equal(wingBlock(s, r, 5), '');
   assert.ok(wingPrice(s, r, 1).credits > 0);
@@ -153,7 +153,7 @@ test('a version 3 save with a client house loads as one with a vassal', () => {
   for (const x of Object.values(old.realms)) { delete (x as Partial<Realm>).oath; delete (x as Partial<Realm>).orders; delete (x as Partial<Realm>).best; }
   old.realms[v.id].liege = r.id; old.realms[v.id].tributeTo = r.id; old.realms[v.id].tributeUntil = old.day + 999;
   migrate(old);
-  assert.ok(old.v === 6 && old.realms[v.id].oath && !old.realms[v.id].tributeTo && !old.pacts.some(p => p.includes(v.id) && p.includes(r.id)));
+  assert.ok(old.v === 7 && old.realms[v.id].oath && !old.realms[v.id].tributeTo && !old.pacts.some(p => p.includes(v.id) && p.includes(r.id)));
   run(old, 200);
   assert.deepEqual(problems(old), []);
 });

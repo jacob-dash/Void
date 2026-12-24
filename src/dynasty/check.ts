@@ -15,7 +15,8 @@ export function problems(s: State): string[] {
     num(y.pile, `${y.name} pile`); num(y.garr, `${y.name} garrison`);
     if (y.garr > garrCap(y) + 1) bad(`${y.name} has more garrison than walls`);
     if (y.occ && y.garr) bad(`${y.name} is occupied but still has a garrison`);
-    if (y.owner > 0 && used(y) > 8) bad(`${y.name} is overbuilt`);
+    if (y.owner > 0 && (used(y) > 8 || used(y, 'orbit') > 4)) bad(`${y.name} is overbuilt`);
+    num(y.unrest ?? 0, `${y.name} unrest`);
     if (y.queue && (!y.queue.length || y.owner !== s.player)) bad(`${y.name} has a stray queue`);
   }
   for (const r of Object.values(s.realms)) {

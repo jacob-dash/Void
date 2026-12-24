@@ -4,10 +4,11 @@
 import {
   POSTS, adult, age, direct, fullName, governed, grasp, grip, reachOf, me, ruler, seatOf, seated, yearText, type Char, type Post, type State,
 } from '../dynasty/core.ts';
-import { POST_IDS } from '../dynasty/actions.ts';
+import { POST_IDS, seat } from '../dynasty/actions.ts';
 import { COURT_COST, courtBlock, holdCourt } from '../dynasty/events.ts';
 import { children, court, heirs, loyalty } from '../dynasty/people.ts';
-import { rebels } from '../dynasty/politics.ts';
+import { appoint, rebels } from '../dynasty/politics.ts';
+import { findTeachers } from '../dynasty/school.ts';
 import { G, acts, btn, esc, meter, open, signed, tip, toast, tone, the } from './ctx.ts';
 import { lordLine } from './panels.ts';
 import { card, ours } from './people.ts';
@@ -21,6 +22,23 @@ const noteOf = (s: State, c: Char) => {
   return c.id === r.ruler ? 'you' : c.heldBy ? 'held' : c.id === heirs(s, r)[0]?.id ? 'heir' : p ? POSTS[p].name : r.lords[c.id] ? 'governor' : '';
 };
 
+/** The three jobs nobody should have to do by hand, and a button that does each one now. */
+const HELP = [
+  ['council', 'Fill empty council seats', 'The best person at court takes a seat that falls empty. Nobody is pushed out.'],
+  ['lords', 'Send governors where you rule too much', 'The farthest world goes to a content governor next door, or to the best person free.'],
+  ['school', 'Find teachers for the young', 'Once a year, for everyone of the family who is learning nothing.'],
+] as const;
+/** Somebody clearly better than who sits there now, or anybody for an empty seat. */
+function better(s: State, p: Post): Char | undefined {
+  const r = me(s), k = POSTS[p].skill, now = seated(s, r, p);
+  const c = court(s, r.id).filter(x => adult(s, x) && !x.heldBy && x.id !== r.ruler && !seatOf(r, x.id)).sort((a, b) => b.skills[k] - a.skills[k])[0];
+  return c && (!now || c.skills[k] >= now.skills[k] + 3) ? c : undefined;
+}
+function helpers(s: State): string {
+  const r = me(s), n = POST_IDS.filter(p => better(s, p)).length, over = direct(s, r.id).length - grip(s, r);
+  return `<h3>Done for you</h3>${HELP.map(([k, name, why]) => `<div class="check ${r.autoBuild?.[k] !== false ? 'on' : ''}" data-act="autoCourt" data-a="${k}"${tip(why)}><i></i><div class="grow">${name}</div></div>`).join('')}
+  <div class="row wrap" style="margin-bottom:14px">${btn('Best people in every seat', 'bestSeats', '', { off: n ? '' : 'Nobody at court is clearly better than who sits there now', tip: `${n} seat${n === 1 ? '' : 's'} would change. Whoever is replaced will resent it (-22).` })}${btn('Appoint governors now', 'sendLords', '', { off: over > 0 ? '' : 'You can rule everything you hold', tip: `${over} world${over === 1 ? '' : 's'} more than you can run.` })}</div>`;
+}
 function council(s: State): string {
   const r = me(s), no = courtBlock(s);
   return `<div class="row between"><h3>Your council</h3>${btn(`Hold court (${COURT_COST} cr)`, 'holdCourt', '', { off: no, cls: 'mini', tip: 'Once a year. Your governors and council feel heard (+9), and somebody brings you a matter to settle.' })}</div>
@@ -43,7 +61,6 @@ function lords(s: State): string {
   return `<div class="row between"><h2 style="font-size:16px">Vassals of ${the(r.name)}</h2>${btn('Rename', 'rename', '', { cls: 'mini' })}</div>${crownState(s)}${vassalList(s) || '<small>None yet. Install a house on a world, or raise a governor, and they rule it under your crown.</small>'}
   <div class="row between wrap"><h2 style="font-size:16px">Governors</h2><small${tip('Systems you run yourself, out of what you can manage. The rest need a governor.')}>You rule <b class="${d > g ? 'bad' : ''}">${d} of ${g}</b> yourself</small></div>
   <div class="kv"${tip('Governed worlds somebody at your court can keep an eye on. Every one past that costs 6% of what all governors pay. Stewardship, a Chancery and institutions raise it. Land beyond it is better off with a vassal: vassals do not count.')}><span>Governed worlds</span><b class="${n > reach ? 'bad' : ''}">${n} of ${reach}${n > reach ? `, only ${Math.round(100 * grasp(s, r))}% of their tax arrives` : ''}</b></div>
-  <div class="check top ${r.autoBuild?.lords !== false ? 'on' : ''}" data-act="autoLords"><i></i><div class="grow">Appoint governors by itself<small>When you hold more worlds than you can run, the farthest goes to a content governor next door, or to the best person free.</small></div></div>
   ${group('Plotting', 'Unhappy enough to leave. The bar fills until they act.', plot)}${group('Wavering', 'They serve, but a friend could talk them round.', x => !plot(x) && x.v < 35)}${group('Loyal', 'Happy to stay, whoever asks.', x => !plot(x) && x.v >= 35)}
   ${list.length ? '' : '<small>Nobody yet.</small>'}${claimsHere(s)}
   ${free.length ? `<div class="row wrap"><small>Install a house on:</small>${free.map(y => btn(y.name, 'grantTo', y.id, { cls: 'mini' })).join('')}</div>` : ''}`;
@@ -72,7 +89,7 @@ function tree(s: State): string {
 
 export function courtPage(s: State): string {
   const c = ours(s, s.chars[G.who]) ? s.chars[G.who] : ruler(s, me(s));
-  return `<div class="court"><section>${council(s)}${lords(s)}</section><section>${nextGen(s)}${tree(s)}</section><section>${card(s, c)}</section></div>`;
+  return `<div class="court"><section>${helpers(s)}${council(s)}${lords(s)}</section><section>${nextGen(s)}${tree(s)}</section><section>${card(s, c)}</section></div>`;
 }
 export function logPage(s: State): string {
   const list = s.log.filter(l => !G.mine || l.mine).slice().reverse();
@@ -81,7 +98,13 @@ export function logPage(s: State): string {
 
 Object.assign(acts, {
   mine: (a: string) => { G.mine = !!a; },
-  autoLords: () => { const r = me(G.s); r.autoBuild = { worlds: false, ships: false, rooms: false, ...r.autoBuild, lords: r.autoBuild?.lords === false }; },
+  autoCourt: (a: string) => {
+    const s = G.s, r = me(s), k = a as 'council' | 'lords' | 'school', on = r.autoBuild?.[k] === false;
+    r.autoBuild = { worlds: false, ships: false, ...r.autoBuild, [k]: on };
+    if (on && k === 'school') findTeachers(s, r);
+  },
+  bestSeats: () => { const s = G.s, n = POST_IDS.filter(p => { const c = better(s, p); if (c) seat(s, me(s), p, c.id); return !!c; }).length; toast(`${n} seat${n === 1 ? '' : 's'} filled.`); },
+  sendLords: () => { const s = G.s, out: string[] = []; for (let i = 0; i < 30; i++) { const a = appoint(s, me(s)); if (!a) break; out.push(`${s.chars[a.who].name} to ${s.systems[a.sys].name}`); } toast(out.length ? `Sent: ${out.join(', ')}.` : 'You can rule everything you hold.'); },
   holdCourt: () => { const no = holdCourt(G.s); if (no) toast(no, 'no'); else if (!G.s.events.length) toast('You open the hall. For once, nobody has a complaint.'); },
   pickSeat: (a: string) => open(() => {
     const s = G.s, r = me(s), p = a as Post, d = POSTS[p], now = seated(s, r, p);
