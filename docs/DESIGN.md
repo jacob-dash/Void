@@ -496,7 +496,7 @@ the map shows houses and not systems.
 - Governors run their own systems, and are appointed by themselves unless you turn that off. You personally manage about four systems at any empire size.
 - Any battle can be left to its commander, and it plays out in the same simulation.
 
-## Calls I made that you may want to change
+## Choices that could have gone another way
 
 1. **You can't be eliminated.** Your home can be besieged and you can be stripped to it, but the family
    goes on. Alternative: allow a real game over, or a flight into exile.

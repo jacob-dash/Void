@@ -1,19 +1,89 @@
 # Void
 
-A small space strategy game about a family, its worlds and supply lines. No tech tree. Single player, runs in a
-browser on this PC, no network and no AI calls. The design and the reasons behind it: [docs/DESIGN.md](docs/DESIGN.md).
+A space grand strategy game about a family, the people it depends on, and the wars they get each other into.
+Single player, runs in your browser, works offline.
+
+![The galaxy, split between rival houses](docs/img/galaxy.png)
+
+## What this is
+
+**This is an experiment, not a finished game.** I made it for a little competition where everybody vibecodes a game
+under a token limit. The point was to see how far you get when an AI writes the code and you only have so many tokens to
+spend on it. So the code here was written by AI (Claude Code). I said what I wanted, played it, complained about what was
+wrong, and went around again.
+
+The goal was a mix of **Stellaris** and **Crusader Kings III** with some of the feel of **Legend of the Galactic Heroes**:
+
+- from Stellaris: the galaxy map, building up worlds slot by slot, fleets and starlanes
+- from Crusader Kings: families, heirs, vassals, claims, grudges, and a court full of people who want something
+- from Legend of the Galactic Heroes: everybody is human. No aliens, only houses and peoples with long memories, big
+  fleets under named commanders, and fortresses that decide who gets through
+
+I think it's sort of fun. It also still has a long way to go, see [What is missing](#what-is-missing).
+
+## How it works
+
+You are the head of a house with one home world. When you die, you go on as your heir.
+
+**Distance is the real enemy.** Everything you own needs haulers to bring its output home, and the further away it is,
+the more haulers it ties up. When you can't reach any further, you hand worlds to people: governors who run them for you,
+or vassals with a realm of their own. Those people have opinions, ambitions and ships. There is no tech tree, so nobody
+wins by being ahead in research.
+
+**People remember.** Every person has skills, traits and reasons to like or hate you, and you can read those reasons.
+Rulers want something (vengeance, wealth, glory, safety, a legacy or a crown), and it decides who they attack and what
+they will accept.
+
+![Your court: council, governors, family and heirs](docs/img/court.png)
+
+**Worlds are built slot by slot.** Districts, buildings and a station in orbit. There are fewer slots than things you
+want, so a world becomes a fortress, a shipyard or a farm, not everything at once. Auto build can do it for you.
+
+![One world with its districts, buildings and station](docs/img/world.png)
+
+**Fortresses hold ground.** An enemy fleet can't just go past one. It has to take the fortress or go back the way it came.
+
+**Battles are real time.** You command wings of ships, from frigates to titans, or leave it to your commander. The ships,
+supplies and commander are the ones you actually sent, and what you lose stays lost.
+
+![A fleet battle](docs/img/battle.png)
+
+**Some worlds dig in.** Capitals and worlds with shelters can hold out for years after the station above them is gone.
+Starve them out, or land regiments and fight over the surface.
+
+![Fighting for the surface of a world](docs/img/ground.png)
+
+**Getting big has its own problems.** Governors plot together, unhappy vassals band together, conquered worlds rebel, and
+the other houses form a league against whoever towers over them. That is there instead of truce timers and aggressive
+expansion points.
+
+All the rules, the reasons behind them and what was measured: [docs/DESIGN.md](docs/DESIGN.md).
+
+## What is missing
+
+- **Balance.** Most of it was measured with bots, not with people. Some fleets are still better than they should be.
+- **Depth.** It has far fewer events and stories than the games it borrows from, so you will see the same ones again.
+- **Looks.** Ships are simple shapes, faces and icons are drawn by code, and there is no sound or music at all.
+- **Learning it.** There is a list of first steps, but no real tutorial, and some screens are a lot of text.
+- **An ending.** There are ranks to climb, but no victory screen, and you can't be eliminated.
+- **Other ways to play.** No multiplayer, no mod support, and it is made for a mouse and a desktop screen.
+
+Expect bugs.
 
 ## Start
 
-Double click `Start Void.cmd`, or:
+You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```
+git clone https://github.com/jacob-dash/Void.git
+cd Void
 npm install
 npm start
 ```
 
-It opens on `http://127.0.0.1:5188` (the next free port if that one is taken). Needs Node 22 or newer. Battles need WebGL2; without
-it you can still leave battles to your commander. The game saves itself in the browser; Menu, Export save makes a file.
+On Windows you can also double click `Start Void.cmd`. It opens on `http://127.0.0.1:5188` (the next free port if that
+one is taken). Battles need WebGL2; without it you can still leave them to your commander. The game saves itself in the
+browser, and Menu, Export save makes a file.
 
 ## Controls
 
@@ -50,7 +120,7 @@ F1 for the list.
   `culture.ts` is peoples, the houses they look up to and how a world changes; `ground.ts` is regiments, worlds that hold out and the war on the surface;
   `auto.ts` is auto build for the player's realm;
   `minds.ts` is how a ruler's character shapes a war; `migrate.ts` brings old saves up to date.
-- `src/battle/` the battle: `sim/` (fixed step, headless), `render/` (WebGL2), `ui/`. Adapted from Voidline Armada.
+- `src/battle/` the battle: `sim/` (fixed step, headless), `render/` (WebGL2), `ui/`. Adapted from an earlier battle prototype of mine.
   `setup.ts` turns a clash on the map into a battle; `finishBattle` in `dynasty/war.ts` takes the survivors back.
 - `src/ui/` the screens. `realm.ts` is Worlds with the market, `court.ts` is your own realm, `world.ts` is Diplomacy, `people.ts` is the person card both use.
   `land.ts` paints who owns the space between the systems. `yard.ts` is ordering ships, `crown.ts` is your realm's name, its vassals and institutions. `affairs.ts` is claims, deals, skills and the next generation. `planet.ts` and `worldview.ts` are the screen of one world, `surface.ts` its districts, slots and queue, `icons.ts` the drawn building icons. `ground.ts` is the surface battlefield, the Army tab and the boxes about people.
@@ -78,14 +148,12 @@ npm run autobuild                     what auto build does for a player who only
 npm run build                         typecheck and bundle
 ```
 
-## Swapping the ships
+## AI in the game itself
 
-Ships are simple shapes generated in code (`src/battle/render/`). Models that are not ours to share go in `local-models/`,
-which git ignores. Nothing loads from there yet: the place to hook in is the per-class shape in `render/shaders.ts` and
-`render/renderer.ts`.
+None. AI wrote the code, but nothing in the game calls a model. The other houses run on ordinary rules, and every event
+is built from things that are true in your galaxy.
 
-## AI-written text
+## Credits
 
-Not included, and nothing in the game calls a model. Every event is built from facts in the state (who, which system, which
-memory), so a later option could hand those same facts to a model for wording only, with the written text as the fallback and
-the choices and effects untouched. It would be off by default, and the cost per game hour measured before it is offered.
+Void is a hobby project and has nothing to do with the makers of Stellaris, Crusader Kings or Legend of the Galactic
+Heroes. It uses none of their art, text or code.
